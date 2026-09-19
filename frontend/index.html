@@ -1,233 +1,290 @@
 <!DOCTYPE html>
 <html lang="da">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Transport Chauffør App</title>
-  <style>
-    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background-color: #f4f5f7; margin: 0; padding: 16px; color: #333; }
-    .card { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 16px; }
-    h2, h3 { margin-top: 0; color: #111; }
-    input[type="text"], input[type="password"] { width: 100%; padding: 14px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; margin-bottom: 12px; }
-    button { width: 100%; padding: 14px; font-size: 16px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; transition: background 0.2s; }
-    .btn-primary { background-color: #0066cc; color: white; }
-    .btn-success { background-color: #28a745; color: white; margin-top: 8px; }
-    .btn-camera { background-color: #6f42c1; color: white; margin-top: 8px; }
-    .hidden { display: none; }
-    .stop-item { border-left: 5px solid #0066cc; padding-left: 12px; margin-bottom: 16px; }
-    .stop-completed { border-left-color: #28a745; opacity: 0.85; }
-    .badge { display: inline-block; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; background: #e9ecef; }
-    .badge-success { background: #d4edda; color: #155724; }
-    .photo-preview { width: 100%; max-height: 200px; object-fit: cover; border-radius: 8px; margin-top: 10px; border: 1px solid #ddd; }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Transport Chauffør App</title>
+    <style>
+        :root {
+            --primary: #0056b3;
+            --header-bg: #1e293b;
+            --bg: #f4f6f9;
+            --card-bg: #ffffff;
+            --text: #0f172a;
+            --text-muted: #64748b;
+            --success: #28a745;
+            --border: #e2e8f0;
+            --header-height: 100px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            padding-bottom: 30px;
+        }
+
+        /* STATISK TOP HEADER */
+        header.sticky-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: var(--header-height);
+            background-color: var(--header-bg);
+            color: #ffffff;
+            padding: 12px 16px;
+            z-index: 1000;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .driver-info {
+            font-size: 1.1rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .live-clock {
+            font-size: 0.95rem;
+            font-weight: 600;
+            background: rgba(255,255,255,0.15);
+            padding: 4px 10px;
+            border-radius: 20px;
+        }
+
+        .header-bottom {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top: 1px solid rgba(255,255,255,0.15);
+            padding-top: 6px;
+        }
+
+        .active-route-badge {
+            font-size: 0.9rem;
+            color: #93c5fd;
+            font-weight: 600;
+        }
+
+        .btn-change-route {
+            background: rgba(255,255,255,0.2);
+            color: white;
+            border: none;
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .btn-change-route:hover {
+            background: rgba(255,255,255,0.3);
+        }
+
+        /* INDHOLD MED OFFSET FOR HEADER */
+        main.content {
+            margin-top: calc(var(--header-height) + 16px);
+            padding: 0 16px;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: 10px;
+            padding: 16px;
+            margin-bottom: 12px;
+            border: 1px solid var(--border);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+        }
+
+        .btn {
+            display: block;
+            width: 100%;
+            padding: 12px 0;
+            margin-top: 10px;
+            border: none;
+            border-radius: 6px;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            text-align: center;
+            color: white;
+            background-color: #0069d9;
+        }
+
+        .btn-purple { background-color: #6f42c1; }
+        .btn-green { background-color: var(--success); }
+
+        .hidden { display: none !important; }
+    </style>
 </head>
 <body>
 
-  <!-- LOGIN -->
-  <div id="view-login" class="card">
-    <h2>Chauffør Login</h2>
-    <p>Indtast brugernavn og 4-cifret PIN-kode:</p>
-    <input type="text" id="username-input" placeholder="Brugernavn (f.eks. lars)">
-    <input type="password" id="pin-input" placeholder="PIN-kode (f.eks. 1111)" maxlength="4">
-    <button class="btn-primary" onclick="login()">Log ind</button>
-    <p id="login-error" style="color: red;" class="hidden">Forkert brugernavn eller PIN-kode</p>
-  </div>
-
-  <!-- RUTE OVERSIGT -->
-  <div id="view-routes" class="card hidden">
-    <h2 id="driver-welcome">Velkommen</h2>
-    <h3>Dine Ture</h3>
-    <div id="routes-list"></div>
-    <button style="background: #e9ecef; margin-top: 16px;" onclick="logout()">Log ud</button>
-  </div>
-
-  <!-- STOP PÅ RUTE -->
-  <div id="view-stops" class="card hidden">
-    <button style="background: #e9ecef; margin-bottom: 12px;" onclick="showRoutesView()">← Tilbage til ture</button>
-    <h2 id="route-title">Rute Detaljer</h2>
-    <div id="stops-list"></div>
-  </div>
-
-  <script>
-    let currentDriver = null;
-    let currentRouteStops = [];
-
-    async function login() {
-      const username = document.getElementById('username-input').value.trim();
-      const pin = document.getElementById('pin-input').value.trim();
-
-      try {
-        const res = await fetch('/api/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, pin })
-        });
-        if (!res.ok) throw new Error();
-        const data = await res.json();
-        currentDriver = data.driver;
-        document.getElementById('driver-welcome').innerText = `Velkommen, ${currentDriver.name}`;
-        
-        document.getElementById('view-login').classList.add('hidden');
-        document.getElementById('view-routes').classList.remove('hidden');
-        loadRoutes();
-      } catch (e) {
-        document.getElementById('login-error').classList.remove('hidden');
-      }
-    }
-
-    function logout() {
-      currentDriver = null;
-      document.getElementById('view-routes').classList.add('hidden');
-      document.getElementById('view-stops').classList.add('hidden');
-      document.getElementById('view-login').classList.remove('hidden');
-    }
-
-    function showRoutesView() {
-      document.getElementById('view-stops').classList.add('hidden');
-      document.getElementById('view-routes').classList.remove('hidden');
-    }
-
-    async function loadRoutes() {
-      const res = await fetch(`/api/drivers/${currentDriver.driver_id}/routes`);
-      const data = await res.json();
-      const list = document.getElementById('routes-list');
-      list.innerHTML = '';
-      
-      data.routes.forEach(r => {
-        const dateStr = new Date(r.route_date).toLocaleDateString('da-DK');
-        list.innerHTML += `
-          <div style="border: 1px solid #ddd; padding: 12px; border-radius: 8px; margin-bottom: 8px;">
-            <strong>Dato: ${dateStr}</strong> - Status: ${r.status}
-            <button class="btn-primary" style="margin-top: 8px; padding: 8px;" onclick="loadStops(${r.route_id}, '${dateStr}')">Åbn tur</button>
-          </div>
-        `;
-      });
-    }
-
-    async function loadStops(routeId, dateStr) {
-      document.getElementById('route-title').innerText = `Rute for ${dateStr}`;
-      const res = await fetch(`/api/routes/${routeId}`);
-      const data = await res.json();
-      currentRouteStops = data.deliveries;
-      
-      document.getElementById('view-routes').classList.add('hidden');
-      document.getElementById('view-stops').classList.remove('hidden');
-      renderStops();
-    }
-
-    function renderStops() {
-      const list = document.getElementById('stops-list');
-      list.innerHTML = '';
-
-      currentRouteStops.forEach((stop) => {
-        const isDelivered = stop.status === 'LEVERET';
-        list.innerHTML += `
-          <div class="card stop-item ${isDelivered ? 'stop-completed' : ''}">
-            <div style="display: flex; justify-content: space-between;">
-              <strong>Stop #${stop.stop_order}: ${stop.customer_name}</strong>
-              <span class="badge ${isDelivered ? 'badge-success' : ''}">${stop.status}</span>
+    <!-- STATISK HEADER -->
+    <header id="appHeader" class="sticky-header">
+        <div class="header-top">
+            <div class="driver-info">
+                <span>🚛</span> <span id="hdrDriverName">Thomas Borg</span>
             </div>
-            <p style="margin: 6px 0; color: #555;">📍 ${stop.address}</p>
-            <p style="margin: 6px 0; font-size: 14px;">📦 Pakker: ${stop.packages_count} | M³: ${stop.volume_m3}</p>
-            
-            ${stop.photo_url ? `<img src="${stop.photo_url}" class="photo-preview" alt="Leveringsfoto">` : ''}
+            <div class="live-clock" id="hdrClock">00:00:00</div>
+        </div>
+        <div class="header-bottom">
+            <div>
+                <div class="active-route-badge" id="hdrRouteInfo">Ingen tur valgt</div>
+                <div style="font-size: 0.75rem; color: #cbd5e1;" id="hdrDate">Dato</div>
+            </div>
+            <button class="btn-change-route" id="btnChangeRoute" onclick="resetActiveRoute()">Skift tur</button>
+        </div>
+    </header>
 
-            ${!isDelivered ? `
-              <input type="file" id="file-${stop.delivery_id}" accept="image/*" capture="environment" class="hidden" onchange="uploadPhoto(${stop.delivery_id})">
-              <button class="btn-camera" onclick="document.getElementById('file-${stop.delivery_id}').click()">📸 Tag/Vælg Billede & Lever</button>
-              <button class="btn-success" onclick="markDeliveredOnly(${stop.delivery_id})">Marker som Leveret (Uden Billede)</button>
-            ` : `
-              <p style="color: #28a745; font-weight: bold; margin-top: 8px;">✓ Levering gennemført</p>
-            `}
-          </div>
-        `;
-      });
-    }
+    <main class="content">
+        <!-- RUTE-VÆLGER VISNING -->
+        <div id="routeSelectView">
+            <h2 style="margin-bottom: 12px;">Dine Ture</h2>
+            <div id="routesList"></div>
+        </div>
 
-    // Nedskalerer billedet på klienten til max 1024px før upload
-    function resizeImage(file, maxDimension = 1024, quality = 0.7) {
-      return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.src = URL.createObjectURL(file);
-        img.onload = () => {
-          let width = img.width;
-          let height = img.height;
+        <!-- STOP LISTE VISNING -->
+        <div id="stopsView" class="hidden">
+            <div id="stopsContainer">Henter stop...</div>
+        </div>
+    </main>
 
-          if (width > height) {
-            if (width > maxDimension) {
-              height = Math.round((height * maxDimension) / width);
-              width = maxDimension;
-            }
-          } else {
-            if (height > maxDimension) {
-              width = Math.round((width * maxDimension) / height);
-              height = maxDimension;
-            }
-          }
+    <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden">
 
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
+    <script>
+        let currentDriver = { name: "Thomas Borg", driver_id: 3 };
+        let activeRoute = JSON.parse(localStorage.getItem('activeRoute')) || null;
+        let currentStopId = null;
 
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-
-          canvas.toBlob(
-            (blob) => {
-              URL.revokeObjectURL(img.src);
-              resolve(blob);
-            },
-            'image/jpeg',
-            quality
-          );
-        };
-        img.onerror = (err) => reject(err);
-      });
-    }
-
-    async function uploadPhoto(deliveryId) {
-      const input = document.getElementById(`file-${deliveryId}`);
-      if (!input.files || input.files.length === 0) return;
-
-      try {
-        const rawFile = input.files[0];
-        // 1. Nedskaler billedet lokalt på telefonen
-        const resizedBlob = await resizeImage(rawFile, 1024, 0.7);
-
-        // 2. Send det komprimerede billede
-        const formData = new FormData();
-        formData.append('photo', resizedBlob, 'delivery.jpg');
-
-        const res = await fetch(`/api/deliveries/${deliveryId}/photo`, {
-          method: 'POST',
-          body: formData
-        });
-        const data = await res.json();
-        if (data.success) {
-          const stop = currentRouteStops.find(s => s.delivery_id === deliveryId);
-          if (stop) {
-            stop.status = 'LEVERET';
-            stop.photo_url = data.photo_url;
-          }
-          renderStops();
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('hdrClock').textContent = now.toLocaleTimeString('da-DK');
+            document.getElementById('hdrDate').textContent = now.toLocaleDateString('da-DK', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
         }
-      } catch (e) {
-        alert('Kunne ikke uploade billede');
-      }
-    }
+        setInterval(updateClock, 1000);
+        updateClock();
 
-    async function markDeliveredOnly(deliveryId) {
-      const stop = currentRouteStops.find(s => s.delivery_id === deliveryId);
-      if (stop) stop.status = 'LEVERET';
-      renderStops();
+        window.onload = () => {
+            document.getElementById('hdrDriverName').textContent = currentDriver.name;
+            if (activeRoute) {
+                selectRoute(activeRoute, false);
+            } else {
+                loadRoutes();
+            }
+        };
 
-      await fetch(`/api/deliveries/${deliveryId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'LEVERET' })
-      });
-    }
-  </script>
+        async function loadRoutes() {
+            document.getElementById('routeSelectView').classList.remove('hidden');
+            document.getElementById('stopsView').classList.add('hidden');
+            document.getElementById('hdrRouteInfo').textContent = "Ingen tur valgt";
+
+            try {
+                const res = await fetch(`/api/routes/${currentDriver.driver_id}`);
+                const routes = await res.json();
+                const container = document.getElementById('routesList');
+                container.innerHTML = '';
+
+                routes.forEach(r => {
+                    const rDate = new Date(r.route_date).toLocaleDateString('da-DK');
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    card.innerHTML = `
+                        <div><strong>Dato: ${rDate}</strong> - Status: ${r.status}</div>
+                        <button class="btn" onclick='selectRoute(${JSON.stringify(r)}, true)'>Åbn tur</button>
+                    `;
+                    container.appendChild(card);
+                });
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        function selectRoute(route, save = true) {
+            activeRoute = route;
+            if (save) {
+                localStorage.setItem('activeRoute', JSON.stringify(route));
+            }
+
+            const rDate = new Date(route.route_date).toLocaleDateString('da-DK');
+            document.getElementById('hdrRouteInfo').textContent = `Aktiv Tur #${route.route_id} (${rDate})`;
+
+            document.getElementById('routeSelectView').classList.add('hidden');
+            document.getElementById('stopsView').classList.remove('hidden');
+
+            loadStops(route.route_id);
+        }
+
+        function resetActiveRoute() {
+            localStorage.removeItem('activeRoute');
+            activeRoute = null;
+            loadRoutes();
+        }
+
+        async function loadStops(routeId) {
+            try {
+                const res = await fetch(`/api/deliveries/${routeId}`);
+                const stops = await res.json();
+                const container = document.getElementById('stopsContainer');
+                container.innerHTML = '';
+
+                stops.forEach(stop => {
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    card.innerHTML = `
+                        <h3>Stop #${stop.stop_order}: ${stop.customer_name}</h3>
+                        <p>📍 ${stop.address}</p>
+                        <p>📦 Pakker: ${stop.packages_count} | M³: ${stop.volume_m3}</p>
+                        <p>⏱️ ETA: ${stop.estimated_arrival} | Status: <strong>${stop.status}</strong></p>
+                        ${stop.status === 'PLANLAGT' || stop.status === 'venter' ? `
+                            <button class="btn btn-purple" onclick="triggerCamera(${stop.delivery_id})">📷 Tag Billede & Lever</button>
+                        ` : ''}
+                    `;
+                    container.appendChild(card);
+                });
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        function triggerCamera(stopId) {
+            currentStopId = stopId;
+            document.getElementById('camera-input').click();
+        }
+
+        document.getElementById('camera-input').addEventListener('change', async function(e) {
+            const file = e.target.files[0];
+            if (!file || !currentStopId) return;
+
+            const formData = new FormData();
+            formData.append('photo', file);
+
+            await fetch(`/api/deliveries/${currentStopId}/photo`, {
+                method: 'POST',
+                body: formData
+            });
+
+            loadStops(activeRoute.route_id);
+        });
+    </script>
 </body>
 </html>
