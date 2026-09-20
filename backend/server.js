@@ -152,6 +152,39 @@ function removeUploadedFile(file) {
 }
 
 /*
+ * Return the effective route status based on completed deliveries.
+ * A route with at least one completed stop is in progress until every stop
+ * is completed. Routes without completed stops keep their stored status.
+ */
+async function getEffectiveRouteStatus(routeId, storedStatus) {
+    const result = await pool.query(
+        `SELECT
+            COUNT(*) FILTER (
+                WHERE UPPER(status) = 'LEVERET'
+            ) AS delivered_count,
+            COUNT(*) AS stop_count
+         FROM deliveries
+         WHERE route_id = $1`,
+        [routeId]
+    );
+
+    const deliveredCount = Number(
+        result.rows[0].delivered_count
+    );
+    const stopCount = Number(
+        result.rows[0].stop_count
+    );
+
+    if (deliveredCount === 0) {
+        return storedStatus;
+    }
+
+    return deliveredCount === stopCount
+        ? 'AFSLUTTET'
+        : 'I GANG';
+}
+
+/*
  * Healthcheck
  *
  * GET /api/health
@@ -452,6 +485,13 @@ async function getRoutesForDriver(req, res) {
                 route_id ASC`,
             [driverId]
         );
+
+        for (const route of result.rows) {
+            route.status = await getEffectiveRouteStatus(
+                route.route_id,
+                route.status
+            );
+        }
 
         return res.status(200).json(result.rows);
     } catch (err) {
@@ -757,11 +797,25 @@ app.post(
                 });
             }
 
+            const delivery = result.rows[0];
+            const routeStatus = await getEffectiveRouteStatus(
+                delivery.route_id,
+                null
+            );
+
+            await pool.query(
+                `UPDATE routes
+                 SET status = $1
+                 WHERE route_id = $2`,
+                [routeStatus, delivery.route_id]
+            );
+
             return res.status(200).json({
                 success: true,
                 updatedRows: result.rowCount,
                 photoUrl: photoPath,
-                delivery: result.rows[0]
+                routeStatus,
+                delivery
             });
         } catch (err) {
             removeUploadedFile(req.file);

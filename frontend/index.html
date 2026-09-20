@@ -1,4 +1,45 @@
 <!DOCTYPE html>
+<!--
+        Transport Chauffeur App
+
+        This single-page application lets a driver log in, choose an assigned route,
+        view its delivery stops, and mark deliveries as completed. The JavaScript
+        communicates with the backend through the /api endpoints:
+
+        - Driver login is sent to /api/auth/login.
+        - Routes and stops are loaded for the logged-in driver.
+        - The selected driver and route are saved in localStorage so the session can
+            be restored after a page refresh.
+        - The browser Geolocation API sends the driver's position to /api/locations
+            when the app starts, when the route changes, and every two minutes.
+        - A delivery can be completed by uploading a camera photo or by sending a
+            status-only update to /api/deliveries/:id/photo.
+
+                Endpoints currently used by this page:
+
+                - POST /api/auth/login
+                    Authenticates a driver. Sends JSON with driver_id and pin, and receives
+                    the authenticated driver's ID and name.
+                - POST /api/locations
+                    Saves the driver's current position. Sends JSON with driver_id, route_id,
+                    latitude, longitude, and accuracy_m.
+                - GET /api/routes/:driverId
+                    Gets all routes assigned to the logged-in driver. The response contains
+                    route IDs, dates, assigned driver IDs, and route statuses.
+                - GET /api/routes/:routeId/stops
+                    Gets all delivery stops for the selected route, including customer,
+                    address, package, ETA, status, and optional photo information.
+                - POST /api/deliveries/:deliveryId/photo
+                    Completes a delivery with a photo. Sends multipart form data containing
+                    the image in the photo field; the backend stores the image and sets the
+                    delivery status to LEVERET.
+                - POST /api/deliveries/:deliveryId/photo
+                    Completes a delivery without a photo. Sends JSON with status: LEVERET;
+                    the backend updates only the delivery status.
+
+        The HTML provides the login form and app views, the CSS controls the mobile
+        layout, and the inline JavaScript handles API calls and user interactions.
+-->
 <html lang="da">
 <head>
     <meta charset="UTF-8">
@@ -115,6 +156,7 @@
         let activeRoute = JSON.parse(localStorage.getItem('activeRoute')) || null;
         let currentStopId = null;
 
+        // Updates the clock and date shown in the application header.
         function updateClock() {
             const now = new Date();
             document.getElementById('hdrClock').textContent = now.toLocaleTimeString('da-DK');
@@ -123,6 +165,7 @@
         setInterval(updateClock, 1000);
         updateClock();
 
+        // Restores a saved driver session or displays the login view on startup.
         window.onload = () => {
             if (currentDriver) {
                 showApp();
@@ -131,11 +174,13 @@
             }
         };
 
+        // Shows the login form and hides the authenticated application view.
         function showLogin() {
             document.getElementById('loginView').classList.remove('hidden');
             document.getElementById('appContainer').classList.add('hidden');
         }
 
+        // Shows the application view, starts location tracking, and loads the saved route or route list.
         function showApp() {
             document.getElementById('loginView').classList.add('hidden');
             document.getElementById('appContainer').classList.remove('hidden');
@@ -150,6 +195,7 @@
             }
         }
 
+        // Validates the login form, authenticates the driver, and stores the session locally.
         async function loginDriver() {
             const select = document.getElementById('driverSelect');
             const pinInput = document.getElementById('pinInput');
@@ -227,6 +273,7 @@
             }
         }
 
+        // Submits the login form when the driver presses Enter in the PIN field.
         document
             .getElementById('pinInput')
             .addEventListener('keydown', function(event) {
@@ -240,11 +287,13 @@
         let locationIntervalId = null;
         let locationRequestRunning = false;
 
+        // Displays the latest location request status in the application header.
         function setLocationStatus(message) {
             const element = document.getElementById('hdrLocation');
             if (element) element.textContent = message;
         }
 
+        // Requests the device's current position through the browser Geolocation API.
         function requestCurrentPosition() {
             return new Promise(function(resolve, reject) {
                 if (!navigator.geolocation) {
@@ -259,6 +308,7 @@
             });
         }
 
+        // Gets the driver's position and sends it to the backend for the active route.
         async function updateLocation() {
             if (!currentDriver || locationRequestRunning) return;
             locationRequestRunning = true;
@@ -294,12 +344,14 @@
             }
         }
 
+        // Starts immediate and recurring location updates for the logged-in driver.
         function startLocationUpdates() {
             stopLocationUpdates();
             updateLocation();
             locationIntervalId = setInterval(updateLocation, LOCATION_INTERVAL_MS);
         }
 
+        // Cancels the recurring location update timer, if one is running.
         function stopLocationUpdates() {
             if (locationIntervalId !== null) {
                 clearInterval(locationIntervalId);
@@ -307,10 +359,12 @@
             }
         }
 
+        // Requests a fresh position whenever the visible app becomes active again.
         document.addEventListener('visibilitychange', function() {
             if (document.visibilityState === 'visible' && currentDriver) updateLocation();
         });
 
+        // Stops tracking, clears the saved session, and reloads the page to log out.
         function logoutDriver() {
             stopLocationUpdates();
             localStorage.clear();
@@ -319,6 +373,7 @@
             window.location.reload();
         }
 
+        // Fetches the driver's routes and renders them as selectable cards.
         async function loadRoutes() {
             document.getElementById('routeSelectView').classList.remove('hidden');
             document.getElementById('stopsView').classList.add('hidden');
@@ -338,6 +393,7 @@
                     return;
                 }
 
+                // Builds one selectable route card for each route returned by the API.
                 routes.forEach(r => {
                     const rDate = new Date(r.route_date).toLocaleDateString('da-DK');
                     const card = document.createElement('div');
@@ -355,6 +411,7 @@
             }
         }
 
+        // Activates a route, optionally saves it locally, and loads its delivery stops.
         function selectRoute(route, save = true) {
             activeRoute = route;
             if (save) {
@@ -371,12 +428,14 @@
             updateLocation();
         }
 
+        // Clears the active route and returns to the driver's route list.
         function resetActiveRoute() {
             localStorage.removeItem('activeRoute');
             activeRoute = null;
             loadRoutes();
         }
 
+        // Fetches a route's stops and renders their delivery status and actions.
         async function loadStops(routeId) {
             const container = document.getElementById('stopsContainer');
             container.innerHTML = '<div class="card"><p>Henter stop...</p></div>';
@@ -391,6 +450,7 @@
                     return;
                 }
 
+                // Builds one delivery card for each stop returned by the API.
                 stops.forEach(stop => {
                     const isDelivered = stop.status === 'LEVERET';
                     const card = document.createElement('div');
@@ -422,11 +482,13 @@
             }
         }
 
+        // Stores the selected stop ID and opens the device camera/file picker.
         function triggerCamera(stopId) {
             currentStopId = stopId;
             document.getElementById('camera-input').click();
         }
 
+        // Uploads the selected camera image for the delivery currently being completed.
         document.getElementById('camera-input').addEventListener('change', async function(e) {
             const file = e.target.files[0];
             if (!file || !currentStopId) return;
@@ -449,6 +511,7 @@
             }
         });
 
+        // Marks a delivery as completed without uploading a delivery photo.
         async function markDeliveredOnly(deliveryId) {
             try {
                 const res = await fetch(`/api/deliveries/${deliveryId}/photo`, {
