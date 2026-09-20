@@ -1,0 +1,359 @@
+# Transport Chauffør App
+
+A mobile-friendly transport and delivery application for drivers. Drivers can log in, select an assigned route, view delivery stops, navigate to customers, contact customers, upload delivery photos, and mark deliveries as completed.
+
+## Architecture
+
+The project consists of three Docker services:
+
+- **database**: PostgreSQL 16 database.
+- **backend**: Node.js and Express API on port `3000`.
+- **frontend**: Nginx serving the single-page driver application on HTTP/HTTPS.
+
+Request flow:
+
+```text
+Driver browser
+    |
+    | HTTPS
+    v
+Nginx frontend :443
+    |-- static files: index.html, styles.css, app.js
+    |-- /api/* ------> Express backend :3000
+    |-- /uploads/* --> Express upload directory
+    |
+    v
+PostgreSQL database
+```
+
+## Requirements
+
+- Docker
+- Docker Compose
+- A browser with JavaScript enabled
+- Browser geolocation permission for driver position reporting
+
+## Start the application
+
+From the repository root:
+
+```bash
+docker compose up -d --build
+```
+
+Check service status:
+
+```bash
+docker compose ps
+```
+
+The application is available at:
+
+- HTTP: `http://localhost` or the configured domain
+- HTTPS: `https://localhost` or the configured domain
+- Backend health: `http://localhost:3000/api/health`
+
+HTTP redirects to HTTPS when Nginx is configured with TLS certificates.
+
+## Stop the application
+
+```bash
+docker compose down
+```
+
+This stops and removes the containers but preserves named Docker volumes. The PostgreSQL data volume is named `transport-system_pgdata` by default.
+
+To also remove the database volume and start with an empty database:
+
+```bash
+docker compose down -v
+docker compose up -d --build
+```
+
+Do this only when the existing database data is no longer needed.
+
+## Driver login
+
+The development driver accounts are configured in `docker-compose.yml`:
+
+| Driver | ID | Development PIN |
+|---|---:|---:|
+| Lars Jensen | 1 | 1234 |
+| Mette Hansen | 2 | 2345 |
+| Anders Nielsen | 3 | 3456 |
+
+These values are development credentials. Change them before using the application in a real environment.
+
+## Frontend structure
+
+The frontend remains a single-page application, but its responsibilities are separated into files:
+
+- `frontend/index.html`: application markup and the login, route, and stop containers.
+- `frontend/styles.css`: layout, responsive styling, route cards, stop cards, buttons, and BFT-style branding.
+- `frontend/app.js`: login, route loading, stop rendering, geolocation, navigation, customer calls, SMS logging, photo uploads, and delivery status changes.
+- `frontend/nginx.conf`: HTTP redirect, HTTPS/TLS configuration, static file serving, API proxying, and upload proxying.
+- `frontend/Dockerfile`: packages the frontend files into an Nginx image.
+
+The app is intentionally kept as vanilla HTML, CSS, and JavaScript. This avoids a build-toolchain dependency while the number of views is still small.
+
+## Driver workflow
+
+1. Select a driver and enter the PIN.
+2. The frontend calls the login endpoint.
+3. The driver selects a route.
+4. The app loads the route's delivery stops.
+5. The driver can:
+   - Open Google Maps navigation for the stop address.
+   - Call the customer using the phone number stored on the stop.
+   - Log an SMS contact attempt.
+   - Upload a delivery photo.
+   - Mark a delivery as delivered without a photo.
+   - Reset a mistaken delivery completion back to `VENTER`.
+6. The browser periodically sends the driver's geolocation to the backend.
+
+## API endpoints
+
+### Health
+
+`GET /api/health`
+
+Returns backend and database health information.
+
+### Authentication
+
+`POST /api/auth/login`
+
+Request JSON:
+
+```json
+{
+  "driver_id": 1,
+  "pin": "1234"
+}
+```
+
+Returns the authenticated driver's ID and name.
+
+### Locations
+
+`POST /api/locations`
+
+Request JSON:
+
+```json
+{
+  "driver_id": 1,
+  "route_id": 1,
+  "latitude": 55.6419,
+  "longitude": 12.0803,
+  "accuracy_m": 15
+}
+```
+
+The frontend sends a location when the app starts, when the route changes, when the page becomes visible again, and approximately every two minutes.
+
+### Routes
+
+`GET /api/routes/:driverId`
+
+Returns routes assigned to a driver. Route status is calculated from delivery progress:
+
+- `PLANLAGT`: no deliveries completed and no other started status overrides it.
+- `I GANG`: at least one but not all stops are delivered.
+- `AFSLUTTET`: all stops are delivered.
+
+The backend also supports the compatibility endpoint `GET /api/routes/driver/:driverId`.
+
+### Stops
+
+`GET /api/routes/:routeId/stops`
+
+Returns stops containing:
+
+- Delivery ID and stop order
+- Customer name and phone number
+- Address, postal code, and city
+- Package count, weight, and volume
+- Contents and estimated arrival
+- Delivery status and optional photo URL
+
+### SMS logging
+
+`POST /api/deliveries/:deliveryId/sms`
+
+This is currently a placeholder endpoint. It does not send an SMS. It writes the contact attempt to the backend log and returns success.
+
+Request JSON:
+
+```json
+{
+  "message": "Chaufføren forsøger at kontakte kunden"
+}
+```
+
+A real SMS provider can be connected to this endpoint later.
+
+### Delivery completion and reset
+
+`POST /api/deliveries/:deliveryId/photo`
+
+With a photo, send `multipart/form-data` using the field `photo`. The backend stores the image and sets the delivery status to `LEVERET`.
+
+Without a photo, send JSON:
+
+```json
+{
+  "status": "LEVERET"
+}
+```
+
+To undo a mistaken completion, send:
+
+```json
+{
+  "status": "VENTER"
+}
+```
+
+Resetting a delivery removes its stored photo and recalculates the parent route status.
+
+## Database
+
+The main tables are:
+
+### `drivers`
+
+Stores driver IDs, names, and PINs.
+
+### `routes`
+
+Stores assigned routes, driver IDs, dates, and route statuses.
+
+### `deliveries`
+
+Stores delivery stops and customer data:
+
+- `customer_name`
+- `customer_phone`
+- `address`
+- `postal_code`
+- `city`
+- `packages_count`
+- `weight_kg`
+- `volume_m3`
+- `contents`
+- `estimated_arrival`
+- `status`
+- `photo_url`
+
+`init.sql` creates the tables and demo data for a fresh database volume.
+
+### Existing database migrations
+
+`init.sql` is only executed automatically when PostgreSQL initializes an empty data directory. For an existing database, apply schema changes manually, for example:
+
+```bash
+docker compose exec -T database psql \
+  -U transport_user \
+  -d transport_test_db \
+  -c "ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS customer_phone VARCHAR(30);"
+```
+
+Use the same pattern for any additional columns introduced later.
+
+## Uploads
+
+Delivery photos are stored in the backend upload directory and exposed through `/uploads/`. Docker persists them in the named `uploads` volume.
+
+The backend accepts JPEG, PNG, WebP, HEIC, and HEIF images up to 20 MB. Nginx is configured with the same `client_max_body_size 20M` limit.
+
+Currently, uploaded images are publicly reachable if their URL is known. Add access control before using sensitive customer images in production.
+
+## TLS and Nginx
+
+`frontend/nginx.conf`:
+
+- Redirects port 80 to HTTPS.
+- Serves the frontend from `/usr/share/nginx/html`.
+- Falls back to `index.html` for the single-page application.
+- Proxies `/api/` to `backend:3000`.
+- Proxies `/uploads/` to `backend:3000`.
+
+The Compose file mounts these certificate files:
+
+```text
+certs-letsencrypt/fullchain.pem
+certs-letsencrypt/privkey.pem
+```
+
+Test the active Nginx configuration:
+
+```bash
+docker compose exec frontend nginx -t
+```
+
+## Updating the deployment
+
+After changing backend code:
+
+```bash
+docker compose build backend
+docker compose up -d --no-deps backend
+```
+
+After changing frontend files or Nginx image configuration:
+
+```bash
+docker compose build frontend
+docker compose up -d --no-deps frontend
+```
+
+After changing `docker-compose.yml`, recreate the affected services:
+
+```bash
+docker compose up -d --build
+```
+
+## Logs and troubleshooting
+
+View all service logs:
+
+```bash
+docker compose logs -f
+```
+
+View only backend logs:
+
+```bash
+docker compose logs -f backend
+```
+
+Check the backend directly:
+
+```bash
+curl http://localhost:3000/api/health
+```
+
+Check the HTTPS proxy:
+
+```bash
+curl -k https://localhost/api/health
+```
+
+If the stop list fails:
+
+1. Check `docker compose ps`.
+2. Check `docker compose logs backend`.
+3. Call `/api/routes/:routeId/stops` directly.
+4. Check that the `deliveries` table contains all columns selected by the backend.
+5. Rebuild the backend after changing `backend/server.js`.
+6. Hard-refresh the browser after changing frontend assets.
+
+## Development notes
+
+- The backend uses environment variables for database connection settings and driver PINs.
+- The frontend stores the current driver and active route in browser `localStorage`.
+- Geolocation requires HTTPS in most mobile browsers, except for localhost development.
+- Route status is kept in sync when delivery status changes and is also recalculated when routes are listed.
+- Customer names and phone numbers currently contain fictional demo data.
+- Do not use the demo credentials, placeholder SMS logging, or public upload URLs in production without additional security work.
