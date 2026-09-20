@@ -734,6 +734,9 @@ app.post(
         const deliveryId = parsePositiveInteger(
             req.params.deliveryId
         );
+        const requestedStatus = String(
+            req.body.status || 'LEVERET'
+        ).trim().toUpperCase();
 
         if (!deliveryId) {
             removeUploadedFile(req.file);
@@ -743,7 +746,15 @@ app.post(
             });
         }
 
-        const photoPath = req.file
+        if (!['LEVERET', 'VENTER'].includes(requestedStatus)) {
+            removeUploadedFile(req.file);
+
+            return res.status(400).json({
+                error: 'Ugyldig leveringsstatus'
+            });
+        }
+
+        const photoPath = requestedStatus === 'LEVERET' && req.file
             ? `/uploads/${req.file.filename}`
             : null;
 
@@ -770,6 +781,25 @@ app.post(
                         deliveryId
                     ]
                 );
+            } else if (requestedStatus === 'VENTER') {
+                result = await pool.query(
+                    `UPDATE deliveries
+                     SET
+                        status = $1,
+                        photo_url = NULL
+                     WHERE delivery_id = $2
+                     RETURNING
+                    delivery_id,
+                        route_id,
+                        stop_order,
+                        customer_name,
+                        status,
+                        photo_url`,
+                    [
+                        requestedStatus,
+                        deliveryId
+                    ]
+                );
             } else {
                 result = await pool.query(
                     `UPDATE deliveries
@@ -783,7 +813,7 @@ app.post(
                         status,
                         photo_url`,
                     [
-                        'LEVERET',
+                        requestedStatus,
                         deliveryId
                     ]
                 );
@@ -798,9 +828,18 @@ app.post(
             }
 
             const delivery = result.rows[0];
+            const routeResult = await pool.query(
+                `SELECT status
+                 FROM routes
+                 WHERE route_id = $1`,
+                [delivery.route_id]
+            );
+            const storedRouteStatus = routeResult.rows[0]
+                ? routeResult.rows[0].status
+                : 'PLANLAGT';
             const routeStatus = await getEffectiveRouteStatus(
                 delivery.route_id,
-                null
+                storedRouteStatus
             );
 
             await pool.query(
