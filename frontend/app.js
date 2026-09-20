@@ -1,0 +1,471 @@
+        let currentDriver = JSON.parse(localStorage.getItem('currentDriver')) || null;
+        let activeRoute = JSON.parse(localStorage.getItem('activeRoute')) || null;
+        let currentStopId = null;
+
+        // Updates the clock and date shown in the application header.
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('hdrClock').textContent = now.toLocaleTimeString('da-DK');
+            document.getElementById('hdrDate').textContent = now.toLocaleDateString('da-DK', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        // Restores a saved driver session or displays the login view on startup.
+        window.onload = () => {
+            if (currentDriver) {
+                showApp();
+            } else {
+                showLogin();
+            }
+        };
+
+        // Shows the login form and hides the authenticated application view.
+        function showLogin() {
+            document.getElementById('loginView').classList.remove('hidden');
+            document.getElementById('appContainer').classList.add('hidden');
+        }
+
+        // Shows the application view, starts location tracking, and loads the saved route or route list.
+        function showApp() {
+            document.getElementById('loginView').classList.add('hidden');
+            document.getElementById('appContainer').classList.remove('hidden');
+            document.getElementById('hdrDriverName').textContent = currentDriver.name;
+
+            startLocationUpdates();
+
+            if (activeRoute) {
+                selectRoute(activeRoute, false);
+            } else {
+                loadRoutes();
+            }
+        }
+
+        // Validates the login form, authenticates the driver, and stores the session locally.
+        async function loginDriver() {
+            const select = document.getElementById('driverSelect');
+            const pinInput = document.getElementById('pinInput');
+            const loginButton = document.getElementById('loginButton');
+
+            const driverId = Number.parseInt(select.value, 10);
+            const pin = pinInput.value.trim();
+
+            if (!pin) {
+                alert('Indtast pinkode');
+                pinInput.focus();
+                return;
+            }
+
+            loginButton.disabled = true;
+            loginButton.textContent = 'Logger ind...';
+
+            try {
+                const response = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        driver_id: driverId,
+                        pin: pin
+                    })
+                });
+
+                let data = {};
+
+                try {
+                    data = await response.json();
+                } catch (jsonError) {
+                    throw new Error('Serveren returnerede et ugyldigt svar');
+                }
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.error || 'Forkert chauffør eller pinkode'
+                    );
+                }
+
+                currentDriver = data.driver;
+                activeRoute = null;
+
+                localStorage.setItem(
+                    'currentDriver',
+                    JSON.stringify(currentDriver)
+                );
+
+                localStorage.removeItem('activeRoute');
+
+                pinInput.value = '';
+
+                showApp();
+            } catch (err) {
+                console.error('Loginfejl:', err);
+
+                currentDriver = null;
+                activeRoute = null;
+
+                localStorage.removeItem('currentDriver');
+                localStorage.removeItem('activeRoute');
+
+                pinInput.value = '';
+                pinInput.focus();
+
+                alert(
+                    err.message || 'Kunne ikke logge ind'
+                );
+            } finally {
+                loginButton.disabled = false;
+                loginButton.textContent = 'Log ind';
+            }
+        }
+
+        // Submits the login form when the driver presses Enter in the PIN field.
+        document
+            .getElementById('pinInput')
+            .addEventListener('keydown', function(event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    loginDriver();
+                }
+            });
+
+        const LOCATION_INTERVAL_MS = 2 * 60 * 1000;
+        let locationIntervalId = null;
+        let locationRequestRunning = false;
+
+        // Displays the latest location request status in the application header.
+        function setLocationStatus(message) {
+            const element = document.getElementById('hdrLocation');
+            if (element) element.textContent = message;
+        }
+
+        // Requests the device's current position through the browser Geolocation API.
+        function requestCurrentPosition() {
+            return new Promise(function(resolve, reject) {
+                if (!navigator.geolocation) {
+                    reject(new Error('Geolocation understøttes ikke'));
+                    return;
+                }
+                navigator.geolocation.getCurrentPosition(resolve, reject, {
+                    enableHighAccuracy: true,
+                    timeout: 20000,
+                    maximumAge: 60000
+                });
+            });
+        }
+
+        // Gets the driver's position and sends it to the backend for the active route.
+        async function updateLocation() {
+            if (!currentDriver || locationRequestRunning) return;
+            locationRequestRunning = true;
+            setLocationStatus('Henter position...');
+
+            try {
+                const position = await requestCurrentPosition();
+                const routeId = activeRoute ? activeRoute.route_id : null;
+                const response = await fetch('/api/locations', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        driver_id: currentDriver.driver_id,
+                        route_id: routeId,
+                        latitude: position.coords.latitude,
+                        longitude: position.coords.longitude,
+                        accuracy_m: position.coords.accuracy
+                    })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Position kunne ikke gemmes');
+                const time = new Date().toLocaleTimeString('da-DK', {hour:'2-digit', minute:'2-digit'});
+                const accuracy = Math.round(position.coords.accuracy);
+                setLocationStatus('Position ' + time + ' (+/-' + accuracy + ' m)');
+            } catch (error) {
+                console.error('Lokationsfejl:', error);
+                if (error.code === 1) setLocationStatus('Lokationstilladelse afvist');
+                else if (error.code === 2) setLocationStatus('Position utilgaengelig');
+                else if (error.code === 3) setLocationStatus('Position timeout');
+                else setLocationStatus(error.message || 'Lokationsfejl');
+            } finally {
+                locationRequestRunning = false;
+            }
+        }
+
+        // Starts immediate and recurring location updates for the logged-in driver.
+        function startLocationUpdates() {
+            stopLocationUpdates();
+            updateLocation();
+            locationIntervalId = setInterval(updateLocation, LOCATION_INTERVAL_MS);
+        }
+
+        // Cancels the recurring location update timer, if one is running.
+        function stopLocationUpdates() {
+            if (locationIntervalId !== null) {
+                clearInterval(locationIntervalId);
+                locationIntervalId = null;
+            }
+        }
+
+        // Requests a fresh position whenever the visible app becomes active again.
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible' && currentDriver) updateLocation();
+        });
+
+        // Stops tracking, clears the saved session, and reloads the page to log out.
+        function logoutDriver() {
+            stopLocationUpdates();
+            localStorage.clear();
+            currentDriver = null;
+            activeRoute = null;
+            window.location.reload();
+        }
+
+        // Fetches the driver's routes and renders them as selectable cards.
+        async function loadRoutes() {
+            document.getElementById('routeSelectView').classList.remove('hidden');
+            document.getElementById('stopsView').classList.add('hidden');
+            document.getElementById('hdrRouteInfo').textContent = "Ingen tur valgt";
+
+            try {
+                const container = document.getElementById('routesList');
+                container.innerHTML = '<p>Henter ture...</p>';
+
+                const res = await fetch(`/api/routes/${currentDriver.driver_id}`);
+                const routes = await res.json();
+
+                container.innerHTML = '';
+
+                if (routes.length === 0) {
+                    container.innerHTML = '<p>Ingen ture fundet for denne chauffør.</p>';
+                    return;
+                }
+
+                // Builds one selectable route card for each route returned by the API.
+                routes.forEach(r => {
+                    const rDate = new Date(r.route_date).toLocaleDateString('da-DK');
+                    const isRouteActive = String(r.status).toUpperCase() === 'I GANG';
+                    const card = document.createElement('div');
+                    card.className = `card ${isRouteActive ? 'route-active' : ''}`;
+                    card.innerHTML = `
+                        ${isRouteActive ? '<div class="route-active-label">Tur i gang</div>' : ''}
+                        <div><strong>Tur #${r.route_id} | Dato: ${rDate}</strong></div>
+                        <div style="margin: 6px 0; color: #64748b;">Status: ${r.status}</div>
+                        <button class="btn" onclick='selectRoute(${JSON.stringify(r)}, true)'>Åbn tur #${r.route_id}</button>
+                    `;
+                    container.appendChild(card);
+                });
+            } catch (err) {
+                console.error(err);
+                document.getElementById('routesList').innerHTML = '<p style="color:red;">Fejl ved indlæsning af ture.</p>';
+            }
+        }
+
+        // Activates a route, optionally saves it locally, and loads its delivery stops.
+        function selectRoute(route, save = true) {
+            activeRoute = route;
+            if (save) {
+                localStorage.setItem('activeRoute', JSON.stringify(route));
+            }
+
+            const rDate = new Date(route.route_date).toLocaleDateString('da-DK');
+            document.getElementById('hdrRouteInfo').textContent = `Aktiv Tur #${route.route_id} (${rDate})`;
+
+            document.getElementById('routeSelectView').classList.add('hidden');
+            document.getElementById('stopsView').classList.remove('hidden');
+
+            loadStops(route.route_id);
+            updateLocation();
+        }
+
+        // Clears the active route and returns to the driver's route list.
+        function resetActiveRoute() {
+            localStorage.removeItem('activeRoute');
+            activeRoute = null;
+            loadRoutes();
+        }
+
+        // Fetches a route's stops and renders their delivery status and actions.
+        async function loadStops(routeId) {
+            const container = document.getElementById('stopsContainer');
+            container.innerHTML = '<div class="card"><p>Henter stop...</p></div>';
+
+            try {
+                const res = await fetch(`/api/routes/${routeId}/stops`);
+                const stops = await res.json();
+                container.innerHTML = '';
+
+                if(stops.length === 0) {
+                    container.innerHTML = '<div class="card"><p>Ingen stop på denne tur.</p></div>';
+                    return;
+                }
+
+                // Builds one delivery card for each stop returned by the API.
+                stops.forEach(stop => {
+                    const isDelivered = stop.status === 'LEVERET';
+                    const customerPhone = stop.customer_phone || '';
+                    const deliveryId = stop.delivery_id || stop.id;
+                    const postalCode = stop.postal_code || '';
+                    const city = stop.city || '';
+                    const phoneLabel = customerPhone || 'Telefonnummer ikke registreret';
+                    const phoneField = customerPhone
+                        ? `<p style="margin-top: 4px; font-size: 0.86rem;">☎ ${phoneLabel}</p>`
+                        : `<input class="phone-input" id="phone-${deliveryId}" type="tel" inputmode="tel" placeholder="Indtast kundens telefonnummer" aria-label="Kundens telefonnummer">`;
+                    const card = document.createElement('div');
+                    card.className = `card ${isDelivered ? 'stop-completed' : ''}`;
+                    card.innerHTML = `
+                        <div class="stop-brand">
+                            <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
+                            <span>Stop ${stop.stop_order}</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <h3>Ordre #${stop.delivery_id}: ${stop.customer_name}</h3>
+                            <span class="badge ${isDelivered ? 'badge-success' : ''}">${stop.status}</span>
+                        </div>
+                        <div class="customer-section">
+                            <h4>Kundeinformation</h4>
+                            <p>${stop.customer_name}</p>
+                            <p class="customer-address"><a
+                                class="address-link"
+                                href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(stop.address)}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label="Start navigation to ${stop.address}"
+                            >${stop.address}</a><br>${postalCode} ${city}</p>
+                            ${phoneField}
+                        </div>
+                        <div class="stop-actions">
+                            <button class="btn stop-action" onclick="logSms(${deliveryId})">✉ Send SMS</button>
+                            <button class="btn stop-action" onclick="callCustomer('${customerPhone.replace(/'/g, "\\'")}', ${deliveryId})">☎ Ring kunden op</button>
+                            <button class="btn stop-action navigation" onclick="navigateToAddress('${stop.address.replace(/'/g, "\\'")}')">➤ Navigér</button>
+                        </div>
+                        <div class="delivery-note">Må stilles foran dør i gadeplan</div>
+                        <div class="stop-metrics">
+                            <div class="stop-metric"><strong>Kolli</strong><span>${stop.packages_count || '-'}</span></div>
+                            <div class="stop-metric"><strong>Vægt</strong><span>${stop.weight_kg || '-'} kg</span></div>
+                            <div class="stop-metric"><strong>Volumen</strong><span>${stop.volume_m3 || '-'} m³</span></div>
+                        </div>
+                        <div class="stop-content"><div class="stop-section-label">Indhold</div><div class="stop-content-value">${stop.contents || '-'}</div></div>
+                        <p style="margin-top: 4px;">⏱️ ETA: ${stop.estimated_arrival || '08:00'}</p>
+
+                        ${stop.photo_url ? `<div style="margin-top: 10px;"><img src="${stop.photo_url}" class="photo-preview" alt="Leveringsfoto"></div>` : ''}
+
+                        ${!isDelivered ? `
+                            <button class="btn btn-purple" onclick="triggerCamera(${deliveryId})">📷 Tag Billede & Lever</button>
+                            <button class="btn btn-green" onclick="markDeliveredOnly(${deliveryId})">Marker som Leveret (Uden Billede)</button>
+                        ` : `
+                            <p style="color: #28a745; font-weight: bold; margin-top: 10px;">✓ Levering gennemført</p>
+                            <button class="btn btn-reset" onclick="markNotDelivered(${deliveryId})">Markér som Ikke Leveret</button>
+                        `}
+                    `;
+                    container.appendChild(card);
+                });
+            } catch (err) {
+                console.error(err);
+                container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af stop</p></div>`;
+            }
+        }
+
+        // Stores the selected stop ID and opens the device camera/file picker.
+        function triggerCamera(stopId) {
+            currentStopId = stopId;
+            document.getElementById('camera-input').click();
+        }
+
+        // Opens the phone dialer when a customer phone number is available.
+        function callCustomer(phone, deliveryId) {
+            if (!phone) {
+                const phoneInput = document.getElementById(`phone-${deliveryId}`);
+                phone = phoneInput ? phoneInput.value : '';
+            }
+
+            if (!phone || !phone.trim()) {
+                return;
+            }
+
+            window.location.href = `tel:${phone}`;
+        }
+
+        // Opens turn-by-turn directions for the selected stop address.
+        function navigateToAddress(address) {
+            window.open(
+                `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`,
+                '_blank',
+                'noopener,noreferrer'
+            );
+        }
+
+        // Logs an SMS attempt until a real SMS provider is connected.
+        async function logSms(deliveryId) {
+            try {
+                const res = await fetch(`/api/deliveries/${deliveryId}/sms`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: 'Chaufføren forsøger at kontakte kunden' })
+                });
+                if (res.ok) {
+                    alert('SMS-forsøget er skrevet i loggen');
+                } else {
+                    alert('SMS-forsøget kunne ikke logges');
+                }
+            } catch (err) {
+                alert('Netværksfejl ved SMS-logning');
+            }
+        }
+
+        // Uploads the selected camera image for the delivery currently being completed.
+        document.getElementById('camera-input').addEventListener('change', async function(e) {
+            const file = e.target.files[0];
+            if (!file || !currentStopId) return;
+
+            const formData = new FormData();
+            formData.append('photo', file);
+
+            try {
+                const res = await fetch(`/api/deliveries/${currentStopId}/photo`, {
+                    method: 'POST',
+                    body: formData
+                });
+                if(res.ok) {
+                    loadStops(activeRoute.route_id);
+                } else {
+                    alert('Fejl ved upload af billede');
+                }
+            } catch(err) {
+                alert('Netværksfejl ved upload');
+            }
+        });
+
+        // Marks a delivery as completed without uploading a delivery photo.
+        async function markDeliveredOnly(deliveryId) {
+            try {
+                const res = await fetch(`/api/deliveries/${deliveryId}/photo`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: 'LEVERET' })
+                });
+                if(res.ok) {
+                    loadStops(activeRoute.route_id);
+                } else {
+                    alert('Fejl ved opdatering');
+                }
+            } catch(err) {
+                alert('Netværksfejl ved opdatering');
+            }
+        }
+
+        // Resets a completed delivery to VENTER and removes its delivery photo.
+        async function markNotDelivered(deliveryId) {
+            try {
+                const res = await fetch(`/api/deliveries/${deliveryId}/photo`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: 'VENTER' })
+                });
+                if (res.ok) {
+                    loadStops(activeRoute.route_id);
+                } else {
+                    alert('Fejl ved nulstilling af levering');
+                }
+            } catch (err) {
+                alert('Netværksfejl ved nulstilling');
+            }
+        }
