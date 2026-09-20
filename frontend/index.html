@@ -43,56 +43,70 @@
         .photo-preview { width: 100%; max-height: 200px; object-fit: cover; border-radius: 8px; margin-top: 10px; border: 1px solid #ddd; }
         .hidden { display: none !important; }
         
-        #loginView { max-width: 400px; margin: 80px auto; padding: 20px; background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
-        .form-control { width: 100%; padding: 10px; margin-top: 6px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: 6px; font-size: 1rem; }
+        #loginView { max-width: 400px; margin: 80px auto; padding: 20px; background: white; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; font-weight: bold; }
+        .form-group select, .form-group input { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 1rem; }
     </style>
 </head>
 <body>
 
-    <div id="loginView" class="hidden">
-        <h2 style="margin-bottom: 16px; text-align: center;">Chauffør Login</h2>
-        <p style="margin-bottom: 12px; color: #64748b; font-size: 0.9rem;">Vælg hvem du er, og indtast din PIN-kode:</p>
-        <label for="loginDriverSelect" style="font-weight: 600; font-size: 0.9rem;">Chauffør:</label>
-        <select id="loginDriverSelect" class="form-control">
-            <option value="1">Chauffør 1 - Lars (PIN: 1111)</option>
-            <option value="2">Chauffør 2 - Mette (PIN: 2222)</option>
-            <option value="3">Chauffør 3 - Thomas (PIN: 3333)</option>
-        </select>
-        
-        <label for="loginPin" style="font-weight: 600; font-size: 0.9rem;">PIN-kode:</label>
-        <input type="password" id="loginPin" class="form-control" placeholder="Indtast PIN-kode" maxlength="4">
-        
-        <button class="btn" onclick="loginDriver()">Log ind</button>
+    <div id="loginView">
+        <h2 style="margin-bottom: 20px; text-align: center;">Chauffør Login</h2>
+        <div class="form-group">
+            <label for="driverSelect">Vælg Chauffør:</label>
+            <select id="driverSelect">
+                <option value="1">Lars Jensen (Chauffør 1)</option>
+                <option value="2">Mette Hansen (Chauffør 2)</option>
+                <option value="3">Anders Nielsen (Chauffør 3)</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="pinInput">Pinkode:</label>
+            <input type="password" id="pinInput" placeholder="Indtast pinkode (f.eks. 1234)">
+        </div>
+        <button
+            id="loginButton"
+            class="btn"
+            type="button"
+            onclick="loginDriver()"
+        >Log ind</button>
     </div>
 
-    <header id="appHeader" class="sticky-header hidden">
-        <div class="header-top">
-            <div class="driver-info"><span>🚛</span> <span id="hdrDriverName">Chauffør</span></div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-                <div class="live-clock" id="hdrClock">00:00:00</div>
-                <button class="btn-logout" onclick="logoutDriver()">Log ud</button>
+    <div id="appContainer" class="hidden">
+        <header id="appHeader" class="sticky-header">
+            <div class="header-top">
+                <div class="driver-info"><span>🚛</span> <span id="hdrDriverName">Chauffør</span></div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <div class="live-clock" id="hdrClock">00:00:00</div>
+                    <button class="btn-logout" onclick="logoutDriver()">Log ud</button>
+                </div>
             </div>
-        </div>
-        <div class="header-bottom">
-            <div>
-                <div class="active-route-badge" id="hdrRouteInfo">Ingen tur valgt</div>
-                <div style="font-size: 0.75rem; color: #cbd5e1;" id="hdrDate">Dato</div>
+            <div class="header-bottom">
+                <div>
+                    <div class="active-route-badge" id="hdrRouteInfo">Ingen tur valgt</div>
+                    <div style="font-size: 0.75rem; color: #cbd5e1;" id="hdrDate">Dato</div>
+                    <div
+                        id="hdrLocation"
+                        style="font-size: 0.72rem; color: #cbd5e1;"
+                    >Position ikke startet</div>
+                </div>
+                <button class="btn-change-route" onclick="resetActiveRoute()">Skift tur</button>
             </div>
-            <button class="btn-change-route" onclick="resetActiveRoute()">Skift tur</button>
-        </div>
-    </header>
+        </header>
 
-    <main id="mainAppContent" class="content hidden">
-        <div id="routeSelectView">
-            <h2 style="margin-bottom: 12px;">Dine Ture</h2>
-            <div id="routesList">Henter ture...</div>
-        </div>
+        <main class="content">
+            <div id="routeSelectView">
+                <h2 style="margin-bottom: 12px;">Dine Ture</h2>
+                <div id="routesList">Henter ture...</div>
+            </div>
 
-        <div id="stopsView" class="hidden">
-            <h2 style="margin-bottom: 12px;">Stop på Turen</h2>
-            <div id="stopsContainer">Henter stop...</div>
-        </div>
-    </main>
+            <div id="stopsView" class="hidden">
+                <h2 style="margin-bottom: 12px;">Stop på Turen</h2>
+                <div id="stopsContainer">Henter stop...</div>
+            </div>
+        </main>
+    </div>
 
     <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden">
 
@@ -103,55 +117,32 @@
 
         function updateClock() {
             const now = new Date();
-            const clockEl = document.getElementById('hdrClock');
-            const dateEl = document.getElementById('hdrDate');
-            if(clockEl) clockEl.textContent = now.toLocaleTimeString('da-DK');
-            if(dateEl) dateEl.textContent = now.toLocaleDateString('da-DK', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+            document.getElementById('hdrClock').textContent = now.toLocaleTimeString('da-DK');
+            document.getElementById('hdrDate').textContent = now.toLocaleDateString('da-DK', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
         }
         setInterval(updateClock, 1000);
         updateClock();
 
         window.onload = () => {
-            if (!currentDriver) {
-                showLogin();
+            if (currentDriver) {
+                showApp();
             } else {
-                initApp();
+                showLogin();
             }
         };
 
         function showLogin() {
             document.getElementById('loginView').classList.remove('hidden');
-            document.getElementById('appHeader').classList.add('hidden');
-            document.getElementById('mainAppContent').classList.add('hidden');
+            document.getElementById('appContainer').classList.add('hidden');
         }
 
-        function loginDriver() {
-            const select = document.getElementById('loginDriverSelect');
-            const pinInput = document.getElementById('loginPin').value;
-            
-            const driverId = parseInt(select.value);
-            const driverName = select.options[select.selectedIndex].text.split(' - ')[1].split(' (')[0];
-
-            const validPins = { 1: "1111", 2: "2222", 3: "3333" };
-
-            if (pinInput !== validPins[driverId]) {
-                alert('Forkert PIN-kode! (Prøv 1111, 2222 eller 3333)');
-                return;
-            }
-
-            currentDriver = { driver_id: driverId, name: driverName };
-            localStorage.setItem('currentDriver', JSON.stringify(currentDriver));
-            
-            document.getElementById('loginPin').value = '';
-            initApp();
-        }
-
-        function initApp() {
+        function showApp() {
             document.getElementById('loginView').classList.add('hidden');
-            document.getElementById('appHeader').classList.remove('hidden');
-            document.getElementById('mainAppContent').classList.remove('hidden');
-
+            document.getElementById('appContainer').classList.remove('hidden');
             document.getElementById('hdrDriverName').textContent = currentDriver.name;
+
+            startLocationUpdates();
+            
             if (activeRoute) {
                 selectRoute(activeRoute, false);
             } else {
@@ -159,11 +150,173 @@
             }
         }
 
+        async function loginDriver() {
+            const select = document.getElementById('driverSelect');
+            const pinInput = document.getElementById('pinInput');
+            const loginButton = document.getElementById('loginButton');
+
+            const driverId = Number.parseInt(select.value, 10);
+            const pin = pinInput.value.trim();
+
+            if (!pin) {
+                alert('Indtast pinkode');
+                pinInput.focus();
+                return;
+            }
+
+            loginButton.disabled = true;
+            loginButton.textContent = 'Logger ind...';
+
+            try {
+                const response = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        driver_id: driverId,
+                        pin: pin
+                    })
+                });
+
+                let data = {};
+
+                try {
+                    data = await response.json();
+                } catch (jsonError) {
+                    throw new Error('Serveren returnerede et ugyldigt svar');
+                }
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.error || 'Forkert chauffør eller pinkode'
+                    );
+                }
+
+                currentDriver = data.driver;
+                activeRoute = null;
+
+                localStorage.setItem(
+                    'currentDriver',
+                    JSON.stringify(currentDriver)
+                );
+
+                localStorage.removeItem('activeRoute');
+
+                pinInput.value = '';
+
+                showApp();
+            } catch (err) {
+                console.error('Loginfejl:', err);
+
+                currentDriver = null;
+                activeRoute = null;
+
+                localStorage.removeItem('currentDriver');
+                localStorage.removeItem('activeRoute');
+
+                pinInput.value = '';
+                pinInput.focus();
+
+                alert(
+                    err.message || 'Kunne ikke logge ind'
+                );
+            } finally {
+                loginButton.disabled = false;
+                loginButton.textContent = 'Log ind';
+            }
+        }
+
+        document
+            .getElementById('pinInput')
+            .addEventListener('keydown', function(event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    loginDriver();
+                }
+            });
+
+        const LOCATION_INTERVAL_MS = 2 * 60 * 1000;
+        let locationIntervalId = null;
+        let locationRequestRunning = false;
+
+        function setLocationStatus(message) {
+            const element = document.getElementById('hdrLocation');
+            if (element) element.textContent = message;
+        }
+
+        function requestCurrentPosition() {
+            return new Promise(function(resolve, reject) {
+                if (!navigator.geolocation) {
+                    reject(new Error('Geolocation understøttes ikke'));
+                    return;
+                }
+                navigator.geolocation.getCurrentPosition(resolve, reject, {
+                    enableHighAccuracy: true,
+                    timeout: 20000,
+                    maximumAge: 60000
+                });
+            });
+        }
+
+        async function updateLocation() {
+            if (!currentDriver || locationRequestRunning) return;
+            locationRequestRunning = true;
+            setLocationStatus('Henter position...');
+
+            try {
+                const position = await requestCurrentPosition();
+                const routeId = activeRoute ? activeRoute.route_id : null;
+                const response = await fetch('/api/locations', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        driver_id: currentDriver.driver_id,
+                        route_id: routeId,
+                        latitude: position.coords.latitude,
+                        longitude: position.coords.longitude,
+                        accuracy_m: position.coords.accuracy
+                    })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Position kunne ikke gemmes');
+                const time = new Date().toLocaleTimeString('da-DK', {hour:'2-digit', minute:'2-digit'});
+                const accuracy = Math.round(position.coords.accuracy);
+                setLocationStatus('Position ' + time + ' (+/-' + accuracy + ' m)');
+            } catch (error) {
+                console.error('Lokationsfejl:', error);
+                if (error.code === 1) setLocationStatus('Lokationstilladelse afvist');
+                else if (error.code === 2) setLocationStatus('Position utilgaengelig');
+                else if (error.code === 3) setLocationStatus('Position timeout');
+                else setLocationStatus(error.message || 'Lokationsfejl');
+            } finally {
+                locationRequestRunning = false;
+            }
+        }
+
+        function startLocationUpdates() {
+            stopLocationUpdates();
+            updateLocation();
+            locationIntervalId = setInterval(updateLocation, LOCATION_INTERVAL_MS);
+        }
+
+        function stopLocationUpdates() {
+            if (locationIntervalId !== null) {
+                clearInterval(locationIntervalId);
+                locationIntervalId = null;
+            }
+        }
+
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible' && currentDriver) updateLocation();
+        });
+
         function logoutDriver() {
+            stopLocationUpdates();
             localStorage.clear();
             currentDriver = null;
             activeRoute = null;
-            showLogin();
+            window.location.reload();
         }
 
         async function loadRoutes() {
@@ -172,13 +325,16 @@
             document.getElementById('hdrRouteInfo').textContent = "Ingen tur valgt";
 
             try {
+                const container = document.getElementById('routesList');
+                container.innerHTML = '<p>Henter ture...</p>';
+
                 const res = await fetch(`/api/routes/${currentDriver.driver_id}`);
                 const routes = await res.json();
-                const container = document.getElementById('routesList');
+                
                 container.innerHTML = '';
 
-                if(routes.length === 0) {
-                    container.innerHTML = '<p>Ingen ruter fundet.</p>';
+                if (routes.length === 0) {
+                    container.innerHTML = '<p>Ingen ture fundet for denne chauffør.</p>';
                     return;
                 }
 
@@ -187,9 +343,9 @@
                     const card = document.createElement('div');
                     card.className = 'card';
                     card.innerHTML = `
-                        <div><strong>Tur ID: ${r.route_id} | Dato: ${rDate}</strong></div>
+                        <div><strong>Tur #${r.route_id} | Dato: ${rDate}</strong></div>
                         <div style="margin: 6px 0; color: #64748b;">Status: ${r.status}</div>
-                        <button class="btn" onclick='selectRoute(${JSON.stringify(r)}, true)'>Åbn tur</button>
+                        <button class="btn" onclick='selectRoute(${JSON.stringify(r)}, true)'>Åbn tur #${r.route_id}</button>
                     `;
                     container.appendChild(card);
                 });
@@ -212,6 +368,7 @@
             document.getElementById('stopsView').classList.remove('hidden');
 
             loadStops(route.route_id);
+            updateLocation();
         }
 
         function resetActiveRoute() {
@@ -225,9 +382,7 @@
             container.innerHTML = '<div class="card"><p>Henter stop...</p></div>';
 
             try {
-                const res = await fetch(`/api/deliveries/${routeId}`);
-                if (!res.ok) throw new Error('Kunne ikke hente stop fra serveren');
-                
+                const res = await fetch(`/api/routes/${routeId}/stops`);
                 const stops = await res.json();
                 container.innerHTML = '';
 
@@ -240,6 +395,7 @@
                     const isDelivered = stop.status === 'LEVERET';
                     const card = document.createElement('div');
                     card.className = `card ${isDelivered ? 'stop-completed' : ''}`;
+                    const deliveryId = stop.delivery_id || stop.id;
                     card.innerHTML = `
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <h3>Stop #${stop.stop_order}: ${stop.customer_name}</h3>
@@ -247,13 +403,13 @@
                         </div>
                         <p style="margin-top: 6px;">📍 ${stop.address}</p>
                         <p style="margin-top: 4px;">📦 Pakker: ${stop.packages_count} | M³: ${stop.volume_m3}</p>
-                        <p style="margin-top: 4px;">⏱️ ETA: ${stop.estimated_arrival || 'Ikke angivet'}</p>
+                        <p style="margin-top: 4px;">⏱️ ETA: ${stop.estimated_arrival || '08:00'}</p>
                         
-                        ${stop.photo_url ? `<img src="${stop.photo_url}" class="photo-preview" alt="Leveringsfoto">` : ''}
+                        ${stop.photo_url ? `<div style="margin-top: 10px;"><img src="${stop.photo_url}" class="photo-preview" alt="Leveringsfoto"></div>` : ''}
 
                         ${!isDelivered ? `
-                            <button class="btn btn-purple" onclick="triggerCamera(${stop.delivery_id})">📷 Tag Billede & Lever</button>
-                            <button class="btn btn-green" onclick="markDeliveredOnly(${stop.delivery_id})">Marker som Leveret (Uden Billede)</button>
+                            <button class="btn btn-purple" onclick="triggerCamera(${deliveryId})">📷 Tag Billede & Lever</button>
+                            <button class="btn btn-green" onclick="markDeliveredOnly(${deliveryId})">Marker som Leveret (Uden Billede)</button>
                         ` : `
                             <p style="color: #28a745; font-weight: bold; margin-top: 10px;">✓ Levering gennemført</p>
                         `}
@@ -262,7 +418,7 @@
                 });
             } catch (err) {
                 console.error(err);
-                container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af stop: ${err.message}</p></div>`;
+                container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af stop</p></div>`;
             }
         }
 
@@ -295,8 +451,8 @@
 
         async function markDeliveredOnly(deliveryId) {
             try {
-                const res = await fetch(`/api/deliveries/${deliveryId}`, {
-                    method: 'PATCH',
+                const res = await fetch(`/api/deliveries/${deliveryId}/photo`, {
+                    method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ status: 'LEVERET' })
                 });

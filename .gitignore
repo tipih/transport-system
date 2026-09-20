@@ -1,0 +1,45 @@
+
+# Runtime uploads
+backend/uploads/
+backup-uploads/
+
+# TLS certificates and private keys
+certs/
+certs-letsencrypt/
+
+# Local backup files
+*.backup
+*.backup1
+*.before-*
+*.corrupt-backup
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Editor and OS files
+*.swp
+*.swo
+.DS_Store
+
+# Private keys and certificate artifacts
+*.key
+*.pem
+*.csr
+*.crt
+*.cer
+*.p12
+*.pfx
+*.srl
+
+# Additional runtime data
+pgdata/
+uploads/
+
+# Visual Studio Code local settings
+.vscode/

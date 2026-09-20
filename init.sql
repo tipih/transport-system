@@ -1,78 +1,71 @@
--- 0. Nulstil eksisterende tabeller
-DROP TABLE IF EXISTS deliveries CASCADE;
-DROP TABLE IF EXISTS routes CASCADE;
-DROP TABLE IF EXISTS drivers CASCADE;
-
--- 1. Opret tabeller
-CREATE TABLE drivers (
+CREATE TABLE IF NOT EXISTS drivers (
     driver_id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
-    pin_code VARCHAR(10) NOT NULL
+    pin VARCHAR(10) NOT NULL
 );
 
-CREATE TABLE routes (
+CREATE TABLE IF NOT EXISTS routes (
     route_id SERIAL PRIMARY KEY,
     driver_id INT REFERENCES drivers(driver_id),
     route_date DATE NOT NULL,
-    status VARCHAR(20) DEFAULT 'PLANLAGT'
+    status VARCHAR(50) DEFAULT 'PLANLAGT'
 );
 
-CREATE TABLE deliveries (
+CREATE TABLE IF NOT EXISTS deliveries (
     delivery_id SERIAL PRIMARY KEY,
     route_id INT REFERENCES routes(route_id),
     stop_order INT NOT NULL,
-    customer_name VARCHAR(100) NOT NULL,
-    address VARCHAR(200) NOT NULL,
-    packages_count INT NOT NULL,
-    volume_m3 NUMERIC(4,2) NOT NULL,
-    estimated_arrival TIME NOT NULL,
-    status VARCHAR(20) DEFAULT 'VENTER',
-    photo_url VARCHAR(255),
-    delivered_at TIMESTAMP
+    customer_name VARCHAR(150) NOT NULL,
+    address VARCHAR(255) NOT NULL,
+    packages_count INT DEFAULT 1,
+    volume_m3 NUMERIC(5,2) DEFAULT 0.5,
+    estimated_arrival VARCHAR(10),
+    status VARCHAR(50) DEFAULT 'PLANLAGT',
+    photo_url TEXT
 );
 
--- 2. Indsæt 3 Chauffører
-INSERT INTO drivers (name, pin_code) VALUES 
-('Chauffør 1 - Lars', '1111'),
-('Chauffør 2 - Mette', '2222'),
-('Chauffør 3 - Thomas', '3333');
+INSERT INTO drivers (driver_id, name, pin) VALUES 
+(1, 'Lars Jensen', '1234'),
+(2, 'Mette Hansen', '1234'),
+(3, 'Anders Nielsen', '1234')
+ON CONFLICT (driver_id) DO NOTHING;
 
--- 3. Generer 30 Ture (10 til hver chauffør)
+-- Opret 10 ture pr. chauffør, alle sat til CURRENT_DATE med 30 stop hver
 DO $$
 DECLARE
     d_id INT;
-    r_idx INT;
-    new_route_id INT;
-    stop_idx INT;
-    pkg_cnt INT;
-    vol NUMERIC(4,2);
+    t INT;
+    r_id INT;
+    s INT;
+    stat TEXT;
 BEGIN
     FOR d_id IN 1..3 LOOP
-        FOR r_idx IN 1..10 LOOP
-            INSERT INTO routes (driver_id, route_date, status)
-            VALUES (d_id, CURRENT_DATE + (r_idx || ' days')::INTERVAL, 'PLANLAGT')
-            RETURNING route_id INTO new_route_id;
+        FOR t IN 1..10 LOOP
+            -- Beregn et unikt route_id (1-10 for Lars, 11-20 for Mette, 21-30 for Anders)
+            r_id := ((d_id - 1) * 10) + t;
+            
+            IF t = 1 THEN
+                stat := 'I GANG';
+            ELSE
+                stat := 'PLANLAGT';
+            END IF;
 
-            FOR stop_idx IN 1..(3 + (r_idx % 4)) LOOP
-                pkg_cnt := (stop_idx * 2) + (r_idx % 3);
-                vol := (pkg_cnt * 0.25)::NUMERIC(4,2);
+            INSERT INTO routes (route_id, driver_id, route_date, status) 
+            VALUES (r_id, d_id, CURRENT_DATE, stat)
+            ON CONFLICT (route_id) DO NOTHING;
 
-                INSERT INTO deliveries (
-                    route_id, 
-                    stop_order, 
-                    customer_name, 
-                    address, 
-                    packages_count, 
-                    volume_m3, 
-                    estimated_arrival
-                ) VALUES (
-                    new_route_id,
-                    stop_idx,
-                    'Kunde ' || ((r_idx * 10) + stop_idx),
-                    'Industrivej ' || ((r_idx * 5) + stop_idx) || ', 4000 Roskilde',
-                    pkg_cnt,
-                    vol,
-                    (TIME '08:00:00' + (stop_idx || ' hours')::INTERVAL)
+            -- Opret 30 stop pr. tur
+            FOR s IN 1..30 LOOP
+                INSERT INTO deliveries (route_id, stop_order, customer_name, address, packages_count, volume_m3, estimated_arrival, status)
+                VALUES (
+                    r_id, 
+                    s, 
+                    'Kunde ' || s || ' (Tur ' || r_id || ')', 
+                    'Industrivej ' || s || ', Roskilde', 
+                    (s % 5) + 1, 
+                    0.5 + (s % 3), 
+                    lpad((8 + (s / 4))::text, 2, '0') || ':' || lpad(((s % 4) * 15)::text, 2, '0'),
+                    'PLANLAGT'
                 );
             END LOOP;
         END LOOP;

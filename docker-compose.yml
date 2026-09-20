@@ -2,52 +2,96 @@ services:
   database:
     image: postgres:16-alpine
     container_name: transport_db
-    restart: always
+
     environment:
-      POSTGRES_DB: transport_test_db
       POSTGRES_USER: transport_user
-      POSTGRES_PASSWORD: secret_password
+      POSTGRES_PASSWORD: transport_password
+      POSTGRES_DB: transport_test_db
+
     ports:
       - "5432:5432"
+
     volumes:
-      - db_data:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
-    networks:
-      - backend-net
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U transport_user -d transport_test_db
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+    restart: unless-stopped
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+
     container_name: transport_api
-    restart: always
+
     environment:
-      - PORT=3000
-      - DATABASE_URL=postgresql://transport_user:secret_password@database:5432/transport_test_db
+      DB_HOST: database
+      DB_USER: transport_user
+      DB_PASSWORD: transport_password
+      DB_NAME: transport_test_db
+      DB_PORT: "5432"
+      PORT: "3000"
+
+      DRIVER_1_PIN: "1234"
+      DRIVER_2_PIN: "2345"
+      DRIVER_3_PIN: "3456"
+
     ports:
       - "3000:3000"
+
     volumes:
-      - ./backend/uploads:/app/uploads
+      - uploads:/app/uploads
+
     depends_on:
-      - database
-    networks:
-      - backend-net
+      database:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >
+          require("http").get(
+          {hostname:"127.0.0.1",port:3000,path:"/api/health"},
+          function(response){
+          process.exit(response.statusCode===200?0:1);
+          }).on("error",function(){process.exit(1);});
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+    restart: unless-stopped
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+
     container_name: transport_web
-    restart: always
+
     ports:
       - "80:80"
-    depends_on:
-      - backend
-    networks:
-      - backend-net
-      - frontend-net
+      - "443:443"
 
-networks:
-  backend-net:
-    driver: bridge
-  frontend-net:
-    driver: bridge
+    volumes:
+      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs-letsencrypt:/etc/nginx/letsencrypt:ro
+
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    restart: unless-stopped
 
 volumes:
-  db_data:
+  pgdata:
+  uploads:
