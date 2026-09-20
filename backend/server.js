@@ -572,9 +572,14 @@ app.get(
                     route_id,
                     stop_order,
                     customer_name,
+                    customer_phone,
                     address,
+                    postal_code,
+                    city,
                     packages_count,
+                    weight_kg,
                     volume_m3,
+                    contents,
                     estimated_arrival,
                     status,
                     photo_url
@@ -591,16 +596,16 @@ app.get(
              */
             if (result.rows.length === 0) {
                 const kundenavne = [
-                    'Roskilde Byg',
-                    'Larsen & Co',
-                    'Zealand Logistik',
-                    'Nordic Transport',
-                    'Bageriet ApS',
-                    'SuperBrugsen',
-                    'Stark Roskilde',
-                    'Meny',
-                    'Netto',
-                    'Jem & Fix'
+                    'Maja Nielsen',
+                    'Jonas Kristensen',
+                    'Sofie Larsen',
+                    'Emil Rasmussen',
+                    'Clara Madsen',
+                    'Oliver Pedersen',
+                    'Alma Sørensen',
+                    'William Thomsen',
+                    'Freja Andersen',
+                    'Noah Poulsen'
                 ];
 
                 const adresser = [
@@ -637,6 +642,11 @@ app.get(
                             `${kundenavne[customerIndex]} ` +
                             `(Stop ${stopOrder})`;
 
+                        const customerPhone =
+                            `+45 20 12 34 ${String(
+                                ((stopOrder - 1) % 10) + 1
+                            ).padStart(2, '0')}`;
+
                         const address =
                             `${adresser[addressIndex]} ` +
                             `${stopOrder * 2}, 4000 Roskilde`;
@@ -649,9 +659,14 @@ app.get(
                                 route_id,
                                 stop_order,
                                 customer_name,
+                                customer_phone,
                                 address,
+                                postal_code,
+                                city,
                                 packages_count,
+                                weight_kg,
                                 volume_m3,
+                                contents,
                                 status
                             )
                             VALUES (
@@ -660,16 +675,25 @@ app.get(
                                 $3,
                                 $4,
                                 $5,
-                                $6,
+                                $8,
+                                $9,
+                                $10,
+                                $11,
+                                $12
                                 $7
                             )`,
                             [
                                 routeId,
                                 stopOrder,
                                 customerName,
+                                customerPhone,
                                 address,
+                                '4000',
+                                'Roskilde',
                                 packagesCount,
+                                packagesCount * 8.39,
                                 1.2,
+                                'Blandet gods',
                                 'VENTER'
                             ]
                         );
@@ -689,9 +713,14 @@ app.get(
                         route_id,
                         stop_order,
                         customer_name,
+                        customer_phone,
                         address,
+                        postal_code,
+                        city,
                         packages_count,
+                        weight_kg,
                         volume_m3,
+                        contents,
                     estimated_arrival,
                         status,
                         photo_url
@@ -703,6 +732,7 @@ app.get(
             }
 
             return res.status(200).json(result.rows);
+
         } catch (err) {
             console.error(
                 'Databasefejl ved hentning af stop:',
@@ -712,6 +742,67 @@ app.get(
             return res.status(500).json({
                 error: 'Kunne ikke hente stop',
                 details: err.message
+            });
+        }
+    }
+);
+
+/*
+ * Log chaufførens SMS-forsøg. En rigtig SMS-udbyder kan kobles på senere.
+ *
+ * POST /api/deliveries/:deliveryId/sms
+ */
+app.post(
+    '/api/deliveries/:deliveryId/sms',
+    async (req, res) => {
+        const deliveryId = parsePositiveInteger(
+            req.params.deliveryId
+        );
+
+        if (!deliveryId) {
+            return res.status(400).json({
+                error: 'Ugyldigt leverings-ID'
+            });
+        }
+
+        try {
+            const result = await pool.query(
+                `SELECT
+                    delivery_id,
+                    customer_name,
+                    customer_phone
+                 FROM deliveries
+                 WHERE delivery_id = $1`,
+                [deliveryId]
+            );
+
+            if (result.rowCount === 0) {
+                return res.status(404).json({
+                    error: 'Leveringen blev ikke fundet'
+                });
+            }
+
+            const delivery = result.rows[0];
+            console.log(
+                '[SMS-LOG]',
+                JSON.stringify({
+                    deliveryId,
+                    customerName: delivery.customer_name,
+                    phone: delivery.customer_phone || null,
+                    message: String(req.body.message || '').trim(),
+                    createdAt: new Date().toISOString()
+                })
+            );
+
+            return res.status(200).json({
+                success: true,
+                logged: true,
+                phone: delivery.customer_phone || null
+            });
+        } catch (err) {
+            console.error('Fejl ved SMS-logning:', err);
+            return res.status(500).json({
+                error: 'Kunne ikke logge SMS-forsøg'
             });
         }
     }

@@ -16,9 +16,14 @@ CREATE TABLE IF NOT EXISTS deliveries (
     route_id INT REFERENCES routes(route_id),
     stop_order INT NOT NULL,
     customer_name VARCHAR(150) NOT NULL,
+    customer_phone VARCHAR(30),
     address VARCHAR(255) NOT NULL,
+    postal_code VARCHAR(10),
+    city VARCHAR(100),
     packages_count INT DEFAULT 1,
+    weight_kg NUMERIC(7,2),
     volume_m3 NUMERIC(5,2) DEFAULT 0.5,
+    contents TEXT,
     estimated_arrival VARCHAR(10),
     status VARCHAR(50) DEFAULT 'PLANLAGT',
     photo_url TEXT
@@ -56,14 +61,41 @@ BEGIN
 
             -- Opret 30 stop pr. tur
             FOR s IN 1..30 LOOP
-                INSERT INTO deliveries (route_id, stop_order, customer_name, address, packages_count, volume_m3, estimated_arrival, status)
+                INSERT INTO deliveries (route_id, stop_order, customer_name, address, postal_code, city, packages_count, weight_kg, volume_m3, contents, estimated_arrival, status)
                 VALUES (
                     r_id, 
                     s, 
-                    'Kunde ' || s || ' (Tur ' || r_id || ')', 
+                    (ARRAY[
+                        'Maja Nielsen',
+                        'Jonas Kristensen',
+                        'Sofie Larsen',
+                        'Emil Rasmussen',
+                        'Clara Madsen',
+                        'Oliver Pedersen',
+                        'Alma Sørensen',
+                        'William Thomsen',
+                        'Freja Andersen',
+                        'Noah Poulsen'
+                    ])[((s - 1) % 10) + 1] || ' (Tur ' || r_id || ')',
+                    (ARRAY[
+                        '+45 20 12 34 01',
+                        '+45 20 12 34 02',
+                        '+45 20 12 34 03',
+                        '+45 20 12 34 04',
+                        '+45 20 12 34 05',
+                        '+45 20 12 34 06',
+                        '+45 20 12 34 07',
+                        '+45 20 12 34 08',
+                        '+45 20 12 34 09',
+                        '+45 20 12 34 10'
+                    ])[((s - 1) % 10) + 1],
                     'Industrivej ' || s || ', Roskilde', 
+                    '4000',
+                    'Roskilde',
                     (s % 5) + 1, 
+                    ((s % 5) + 1) * 8.39,
                     0.5 + (s % 3), 
+                    'Blandet gods',
                     lpad((8 + (s / 4))::text, 2, '0') || ':' || lpad(((s % 4) * 15)::text, 2, '0'),
                     'PLANLAGT'
                 );
