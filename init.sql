@@ -46,6 +46,18 @@ CREATE TABLE IF NOT EXISTS delivery_comments (
     created_at TIMESTAMP DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS delivery_packages (
+    package_id SERIAL PRIMARY KEY,
+    delivery_id INT REFERENCES deliveries(delivery_id) ON DELETE CASCADE,
+    package_no INT NOT NULL,
+    barcode VARCHAR(100) UNIQUE NOT NULL,
+    status VARCHAR(50) DEFAULT 'VENTER',
+    scanned_at TIMESTAMP,
+    manually_checked_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT NOW(),
+    UNIQUE (delivery_id, package_no)
+);
+
 INSERT INTO drivers (driver_id, name, pin) VALUES 
 (1, 'Lars Jensen', '1234'),
 (2, 'Mette Hansen', '1234'),
@@ -120,3 +132,16 @@ BEGIN
         END LOOP;
     END LOOP;
 END $$;
+
+INSERT INTO delivery_packages (
+    delivery_id,
+    package_no,
+    barcode
+)
+SELECT
+    d.delivery_id,
+    package_no,
+    'PKG-' || d.delivery_id || '-' || lpad(package_no::text, 2, '0')
+FROM deliveries d
+CROSS JOIN LATERAL generate_series(1, d.packages_count) AS package_no
+ON CONFLICT (barcode) DO NOTHING;

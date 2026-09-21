@@ -261,6 +261,26 @@ Comments belong to the selected delivery through `delivery_id`, so each stop has
 
 Stores or replaces the signature image for one delivery stop. Send `multipart/form-data` using the field `signature`. The frontend draws the signature on a canvas, converts it to PNG, and uploads it through this endpoint.
 
+### Delivery packages and scanning
+
+`GET /api/deliveries/:deliveryId/packages`
+
+Returns the package checklist for one delivery stop.
+
+`POST /api/deliveries/:deliveryId/packages/scan`
+
+Validates one scanned package barcode against the selected delivery stop. If the barcode belongs to the stop, the backend marks that package as `SCANNED` and returns the updated package list. If the barcode belongs to another stop or does not exist, the backend returns an error and no package is checked.
+
+Request JSON:
+
+```json
+{
+  "barcode": "PKG-1-01"
+}
+```
+
+The frontend keeps the scan view open for multiple scans and closes it automatically when all packages for the stop are scanned. When the browser is offline, the UI allows temporary manual package checks locally.
+
 ### Delivery completion and reset
 
 `POST /api/deliveries/:deliveryId/photo`
@@ -331,6 +351,18 @@ Stores comments for individual delivery stops:
 - `delivery_id`
 - `comment_text`
 - `created_by_driver_id`
+- `created_at`
+
+### `delivery_packages`
+
+Stores one row per physical package attached to a delivery stop:
+
+- `delivery_id`
+- `package_no`
+- `barcode`
+- `status`
+- `scanned_at`
+- `manually_checked_at`
 - `created_at`
 
 `init.sql` creates the tables and demo data for a fresh database volume.

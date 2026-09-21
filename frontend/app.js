@@ -3,6 +3,7 @@
         let currentStopId = null;
         let currentStops = [];
         let scannedDeliveries = {};
+        let offlinePackageChecks = {};
 
         // Updates the clock and date shown in the application header.
         function updateClock() {
@@ -227,6 +228,7 @@
             document.getElementById('stopsView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.add('hidden');
             document.getElementById('deliveryEventView').classList.add('hidden');
+            document.getElementById('deliveryPackageScanView').classList.add('hidden');
             document.getElementById('hdrRouteInfo').textContent = "Ingen tur valgt";
 
             try {
@@ -376,6 +378,7 @@
             document.getElementById('deliveryEventView').classList.add('hidden');
             document.getElementById('deliveryCommentView').classList.add('hidden');
             document.getElementById('deliverySignatureView').classList.add('hidden');
+            document.getElementById('deliveryPackageScanView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.remove('hidden');
             renderDeliveryDetail(stop);
         }
@@ -385,6 +388,7 @@
             document.getElementById('deliveryEventView').classList.add('hidden');
             document.getElementById('deliveryCommentView').classList.add('hidden');
             document.getElementById('deliverySignatureView').classList.add('hidden');
+            document.getElementById('deliveryPackageScanView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.add('hidden');
             document.getElementById('stopsView').classList.remove('hidden');
         }
@@ -394,7 +398,10 @@
             const isDelivered = stop.status === 'LEVERET';
             const deliveryId = stop.delivery_id || stop.id;
             const hasPhoto = Boolean(stop.photo_url);
-            const hasScannedBarcode = Boolean(scannedDeliveries[deliveryId]);
+            const hasScannedBarcode = Boolean(scannedDeliveries[deliveryId]) || (
+                Number(stop.package_count || 0) > 0 &&
+                Number(stop.package_count || 0) === Number(stop.package_scanned_count || 0)
+            );
             const hasEvents = Number(stop.event_count || 0) > 0;
             const hasComments = Number(stop.comment_count || 0) > 0;
             const hasSignature = Boolean(stop.signature_url);
@@ -431,7 +438,7 @@
                         ${phoneField}
                     </div>
                     <div class="detail-actions">
-                        <button class="detail-action-row" type="button" onclick="markBarcodeScanned(${deliveryId})"><span>Scan stregkode</span><span class="circle ${hasScannedBarcode ? 'checked' : ''}"></span></button>
+                        <button class="detail-action-row" type="button" onclick="showPackageScan(${deliveryId})"><span>Scan stregkode</span><span class="circle ${hasScannedBarcode ? 'checked' : ''}"></span></button>
                         <button class="detail-action-row" type="button" onclick="showDeliveryEvents(${deliveryId})"><span>Begivenhed</span><span class="circle ${hasEvents ? 'checked' : ''}"></span></button>
                         <button class="detail-action-row" type="button" onclick="triggerCamera(${deliveryId})"><span>Billeder</span><span class="circle ${hasPhoto ? 'checked' : ''}"></span></button>
                         <button class="detail-action-row" type="button" onclick="showDeliveryComments(${deliveryId})"><span>Kommentar</span><span class="circle ${hasComments ? 'checked' : ''}"></span></button>
@@ -461,10 +468,134 @@
             `;
         }
 
-        // Temporarily marks the barcode step as complete until scanner validation is implemented.
-        function markBarcodeScanned(deliveryId) {
-            scannedDeliveries[deliveryId] = true;
-            showDeliveryDetail(deliveryId);
+        // Opens the package scan view for one delivery stop.
+        async function showPackageScan(deliveryId) {
+            const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+            if (!stop) return;
+
+            document.getElementById('deliveryDetailView').classList.add('hidden');
+            document.getElementById('deliveryPackageScanView').classList.remove('hidden');
+
+            const container = document.getElementById('deliveryPackageScanContainer');
+            container.innerHTML = '<div class="card"><p>Henter pakker...</p></div>';
+
+            try {
+                const packages = await getPackages(deliveryId);
+                renderPackageScan(stop, packages, '');
+            } catch (err) {
+                console.error(err);
+                container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af pakker</p><button class="btn btn-back" onclick="showDeliveryDetail(${deliveryId})">‹</button></div>`;
+            }
+        }
+
+        // Renders expected packages and scan/manual controls.
+        function renderPackageScan(stop, packages, message, isError = false) {
+            const deliveryId = stop.delivery_id || stop.id;
+            const offlineSet = offlinePackageChecks[deliveryId] || {};
+            const renderedPackages = packages.map(item => {
+                const isChecked = String(item.status).toUpperCase() === 'SCANNED' || Boolean(offlineSet[item.package_id]);
+                const manualButton = navigator.onLine
+                    ? ''
+                    : `<button class="btn btn-reset" onclick="manualCheckPackage(${deliveryId}, ${item.package_id})">Manuel</button>`;
+
+                return `
+                    <div class="package-item ${isChecked ? 'scanned' : ''}">
+                        <div><strong>${item.barcode}</strong><br><span>Pakke ${item.package_no}</span></div>
+                        <div>${isChecked ? '<span class="package-status">✓</span>' : manualButton}</div>
+                    </div>
+                `;
+            }).join('');
+
+            document.getElementById('deliveryPackageScanContainer').innerHTML = `
+                <div class="card">
+                    <div class="stop-brand">
+                        <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
+                        <span>Stop ${stop.stop_order}</span>
+                    </div>
+                    <h3>Scan stregkode</h3>
+                    <p style="margin-top: 6px; color: #07566d;">${stop.customer_name}</p>
+                    <input class="scan-input" id="scanInput-${deliveryId}" placeholder="Scan eller indtast stregkode" autocomplete="off">
+                    <button class="btn btn-complete" onclick="scanPackage(${deliveryId})">Scan pakke</button>
+                    <div class="scan-message ${isError ? 'error' : 'success'}">${message || ''}</div>
+                    <div class="package-list">${renderedPackages}</div>
+                    <div class="event-footer">
+                        <button class="btn btn-back" onclick="showDeliveryDetail(${deliveryId})">‹</button>
+                        <button class="btn btn-complete" onclick="showDeliveryDetail(${deliveryId})">Luk</button>
+                    </div>
+                </div>
+            `;
+
+            const scanInput = document.getElementById(`scanInput-${deliveryId}`);
+            scanInput.addEventListener('keydown', function(event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    scanPackage(deliveryId);
+                }
+            });
+            scanInput.focus();
+        }
+
+        // Sends a scanned package barcode to the backend for validation.
+        async function scanPackage(deliveryId) {
+            const input = document.getElementById(`scanInput-${deliveryId}`);
+            const barcode = input ? input.value.trim() : '';
+            const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+            if (!barcode || !stop) return;
+
+            try {
+                const res = await fetch(`/api/deliveries/${deliveryId}/packages/scan`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ barcode })
+                });
+                const data = await res.json();
+
+                if (!res.ok || !data.valid) {
+                    renderPackageScan(stop, data.packages || await getPackages(deliveryId), data.message || data.error || 'Forkert pakke', true);
+                    return;
+                }
+
+                if (data.all_scanned) {
+                    scannedDeliveries[deliveryId] = true;
+                    if (activeRoute) await loadStops(activeRoute.route_id);
+                    showDeliveryDetail(deliveryId);
+                    return;
+                }
+
+                renderPackageScan(stop, data.packages, 'Pakke scannet');
+            } catch (err) {
+                console.error(err);
+                renderPackageScan(stop, await getPackages(deliveryId), 'Netværksfejl ved scanning', true);
+            }
+        }
+
+        // Loads packages for a delivery.
+        async function getPackages(deliveryId) {
+            const res = await fetch(`/api/deliveries/${deliveryId}/packages`);
+            if (!res.ok) return [];
+            return res.json();
+        }
+
+        // Allows offline manual package checking when the browser is offline.
+        async function manualCheckPackage(deliveryId, packageId) {
+            if (navigator.onLine) return;
+            offlinePackageChecks[deliveryId] = offlinePackageChecks[deliveryId] || {};
+            offlinePackageChecks[deliveryId][packageId] = true;
+
+            const packages = await getPackages(deliveryId);
+            const allChecked = packages.every(item => (
+                String(item.status).toUpperCase() === 'SCANNED' ||
+                Boolean(offlinePackageChecks[deliveryId][item.package_id])
+            ));
+
+            if (allChecked) {
+                scannedDeliveries[deliveryId] = true;
+                showDeliveryDetail(deliveryId);
+                return;
+            }
+
+            const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+            renderPackageScan(stop, packages, 'Pakke markeret manuelt offline');
         }
 
         // Completes a delivery from the detail workflow when required steps are checked.

@@ -3,12 +3,12 @@
 ## Package scanning
 
 - [ ] Decide the barcode format and whether every package barcode is globally unique.
-- [ ] Add a `packages` table linked to `deliveries`.
-- [ ] Store one row per physical package with barcode, status, scan time, and delivery time.
-- [ ] Add seed data with fictional package barcodes for development.
-- [ ] Add a database migration for existing installations.
-- [ ] Add `GET /api/deliveries/:deliveryId/packages` to load the package checklist.
-- [ ] Add `POST /api/packages/validate-scan` to validate and complete one package scan.
+- [x] Add a `packages` table linked to `deliveries`.
+- [x] Store one row per physical package with barcode, status, and scan time.
+- [x] Add seed data with fictional package barcodes for development.
+- [x] Add a database migration for existing installations.
+- [x] Add `GET /api/deliveries/:deliveryId/packages` to load the package checklist.
+- [x] Add `POST /api/deliveries/:deliveryId/packages/scan` to validate and complete one package scan.
 - [ ] Verify the package belongs to the active route and selected delivery.
 - [ ] Reject already delivered packages without changing database state.
 - [ ] Mark the parent delivery as `LEVERET` only when all its packages are delivered.
@@ -17,21 +17,19 @@
 
 ## Driver interface
 
-- [ ] Add a delivery detail view matching the BFT-style reference screen.
-- [ ] Add a `Scan stregkode` action that opens the device camera.
 - [ ] Use the browser `BarcodeDetector` API where supported.
 - [ ] Add a ZXing-based fallback for browsers without `BarcodeDetector`.
 - [ ] Display every package with a clear `VENTER` or `LEVERET` state.
 - [ ] Tick off a package immediately after a successful scan.
 - [ ] Show a clear error when a package belongs to another delivery or route.
-- [ ] Keep photo delivery, no-photo delivery, customer call, SMS, navigation, comments, and signature actions available.
 - [ ] Add a manual barcode fallback for devices where camera scanning is unavailable.
+- [x] Replace the temporary `Scan stregkode` checkmark with backend package validation.
+- [x] Keep scan view open for multiple package scans and close it when all packages are scanned.
+- [x] Allow local manual package checks when the browser is offline.
 
 ## Delivery details
 
-- [ ] Add persistence for comments.
-- [ ] Add signature capture and storage.
-- [ ] Define how delivery photos, comments, and signatures are retained and protected.
+- [ ] Define how delivery photos, comments, events, and signatures are retained and protected.
 - [ ] Decide whether a delivery can be completed manually when package scanning is required.
 - [ ] Add an audit log for package scans, resets, and delivery completion changes.
 
@@ -53,9 +51,14 @@
 - [x] Delivery photo upload
 - [x] Mark delivered with or without a photo
 - [x] Reset a mistaken delivery completion
+- [x] Delivery detail view matching the BFT-style reference screen
+- [x] Temporary `Scan stregkode` checkmark action in the detail workflow
+- [x] Photo-only upload from the `Billeder` action
+- [x] Detail workflow completion gated by barcode and photo checkmarks
 - [x] Delivery event view with backend persistence
 - [x] Delivery comment view with backend persistence
 - [x] Delivery signature capture and image upload
+- [x] Photo, no-photo delivery, customer call, SMS, navigation, comments, and signature actions available in the detail workflow
 - [x] Frontend split into `index.html`, `styles.css`, and `app.js`
 - [x] Backend split into route, service, utility, config, and database modules
 - [x] Project README

@@ -69,6 +69,17 @@ function selectStopsForRoute(routeId) {
                 FROM delivery_comments
                 WHERE delivery_comments.delivery_id = deliveries.delivery_id
             )::int AS comment_count
+            ,(
+                SELECT COUNT(*)
+                FROM delivery_packages
+                WHERE delivery_packages.delivery_id = deliveries.delivery_id
+            )::int AS package_count
+            ,(
+                SELECT COUNT(*)
+                FROM delivery_packages
+                WHERE delivery_packages.delivery_id = deliveries.delivery_id
+                    AND UPPER(delivery_packages.status) = 'SCANNED'
+            )::int AS package_scanned_count
          FROM deliveries
          WHERE route_id = $1
          ORDER BY stop_order ASC`,
@@ -212,6 +223,137 @@ router.get(
 
             return res.status(500).json({
                 error: 'Kunne ikke hente stop',
+                details: err.message
+            });
+        }
+    }
+);
+
+async function selectPackagesForDelivery(deliveryId) {
+    const result = await pool.query(
+        `SELECT
+            package_id,
+            delivery_id,
+            package_no,
+            barcode,
+            status,
+            scanned_at,
+            manually_checked_at
+         FROM delivery_packages
+         WHERE delivery_id = $1
+         ORDER BY package_no ASC,
+            package_id ASC`,
+        [deliveryId]
+    );
+
+    return result.rows;
+}
+
+router.get(
+    '/api/deliveries/:deliveryId/packages',
+    async (req, res) => {
+        const deliveryId = parsePositiveInteger(
+            req.params.deliveryId
+        );
+
+        if (!deliveryId) {
+            return res.status(400).json({
+                error: 'Ugyldigt leverings-ID'
+            });
+        }
+
+        try {
+            const packages = await selectPackagesForDelivery(deliveryId);
+            return res.status(200).json(packages);
+        } catch (err) {
+            console.error('Fejl ved hentning af pakker:', err);
+            return res.status(500).json({
+                error: 'Kunne ikke hente pakker',
+                details: err.message
+            });
+        }
+    }
+);
+
+router.post(
+    '/api/deliveries/:deliveryId/packages/scan',
+    async (req, res) => {
+        const deliveryId = parsePositiveInteger(
+            req.params.deliveryId
+        );
+        const barcode = String(
+            req.body.barcode || ''
+        ).trim();
+
+        if (!deliveryId) {
+            return res.status(400).json({
+                valid: false,
+                error: 'Ugyldigt leverings-ID'
+            });
+        }
+
+        if (!barcode) {
+            return res.status(400).json({
+                valid: false,
+                error: 'Stregkode skal udfyldes'
+            });
+        }
+
+        try {
+            const packageResult = await pool.query(
+                `SELECT
+                    package_id,
+                    delivery_id,
+                    status
+                 FROM delivery_packages
+                 WHERE barcode = $1`,
+                [barcode]
+            );
+
+            if (packageResult.rowCount === 0) {
+                return res.status(404).json({
+                    valid: false,
+                    reason: 'UNKNOWN_PACKAGE',
+                    message: 'Pakken blev ikke fundet'
+                });
+            }
+
+            const packageRow = packageResult.rows[0];
+
+            if (Number(packageRow.delivery_id) !== Number(deliveryId)) {
+                return res.status(409).json({
+                    valid: false,
+                    reason: 'WRONG_DELIVERY',
+                    message: 'Pakken hører til et andet stop'
+                });
+            }
+
+            if (String(packageRow.status).toUpperCase() !== 'SCANNED') {
+                await pool.query(
+                    `UPDATE delivery_packages
+                     SET
+                        status = 'SCANNED',
+                        scanned_at = NOW()
+                     WHERE package_id = $1`,
+                    [packageRow.package_id]
+                );
+            }
+
+            const packages = await selectPackagesForDelivery(deliveryId);
+            const allScanned = packages.every(
+                item => String(item.status).toUpperCase() === 'SCANNED'
+            );
+
+            return res.status(200).json({
+                valid: true,
+                all_scanned: allScanned,
+                packages
+            });
+        } catch (err) {
+            console.error('Fejl ved pakkescanning:', err);
+            return res.status(500).json({
+                valid: false,
+                error: 'Kunne ikke validere pakke',
                 details: err.message
             });
         }
