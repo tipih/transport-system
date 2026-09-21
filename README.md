@@ -96,6 +96,22 @@ The frontend remains a single-page application, but its responsibilities are sep
 
 The app is intentionally kept as vanilla HTML, CSS, and JavaScript. This avoids a build-toolchain dependency while the number of views is still small.
 
+## Backend structure
+
+The backend is split into small CommonJS modules:
+
+- `backend/server.js`: Express bootstrap, middleware, route registration, error handling, and graceful shutdown.
+- `backend/db.js`: PostgreSQL connection pool.
+- `backend/config/driverAccounts.js`: development driver account configuration.
+- `backend/routes/auth.js`: driver login endpoint.
+- `backend/routes/health.js`: healthcheck endpoint.
+- `backend/routes/locations.js`: driver location endpoints.
+- `backend/routes/routes.js`: route listing endpoints.
+- `backend/routes/deliveries.js`: stop loading, SMS logging, photo upload, and delivery status endpoints.
+- `backend/services/routeStatus.js`: route status calculation based on delivery progress.
+- `backend/utils/ids.js`: shared ID parsing helper.
+- `backend/utils/uploads.js`: upload directory, Multer setup, and failed-upload cleanup.
+
 ## Driver workflow
 
 1. Select a driver and enter the PIN.
@@ -151,6 +167,10 @@ Request JSON:
 ```
 
 The frontend sends a location when the app starts, when the route changes, when the page becomes visible again, and approximately every two minutes.
+
+`GET /api/locations/driver/:driverId/latest`
+
+Returns the latest stored GPS position for one driver. If no position has been recorded yet, the backend returns `404`.
 
 ### Routes
 
@@ -346,7 +366,7 @@ If the stop list fails:
 2. Check `docker compose logs backend`.
 3. Call `/api/routes/:routeId/stops` directly.
 4. Check that the `deliveries` table contains all columns selected by the backend.
-5. Rebuild the backend after changing `backend/server.js`.
+5. Rebuild the backend after changing files in `backend/`.
 6. Hard-refresh the browser after changing frontend assets.
 
 ## Development notes

@@ -42,7 +42,6 @@
 - [ ] Add a database backup and migration procedure for production.
 - [ ] Move development credentials and database passwords from `docker-compose.yml` to environment files or secrets.
 - [ ] Protect uploaded delivery images from public access.
-- [ ] Split the backend into route modules, starting with `backend/routes/deliveries.js`.
 - [ ] Add CI checks for JavaScript syntax, backend tests, and Docker builds.
 
 ## Completed
@@ -55,4 +54,5 @@
 - [x] Mark delivered with or without a photo
 - [x] Reset a mistaken delivery completion
 - [x] Frontend split into `index.html`, `styles.css`, and `app.js`
+- [x] Backend split into route, service, utility, config, and database modules
 - [x] Project README

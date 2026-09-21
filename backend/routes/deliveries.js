@@ -1,0 +1,411 @@
+/*
+ * Delivery and stop routes.
+ *
+ * Owns the delivery stop API used by the driver app: loading stops for a route,
+ * creating demo stops when a route has none, logging SMS attempts, uploading
+ * delivery photos, marking deliveries as delivered, and resetting mistaken
+ * completions. Route status is recalculated after delivery state changes.
+ */
+const express = require('express');
+const pool = require('../db');
+const { getEffectiveRouteStatus } = require('../services/routeStatus');
+const { parsePositiveInteger } = require('../utils/ids');
+const { removeUploadedFile, upload } = require('../utils/uploads');
+
+const router = express.Router();
+
+const customerNames = [
+    'Maja Nielsen',
+    'Jonas Kristensen',
+    'Sofie Larsen',
+    'Emil Rasmussen',
+    'Clara Madsen',
+    'Oliver Pedersen',
+    'Alma Sørensen',
+    'William Thomsen',
+    'Freja Andersen',
+    'Noah Poulsen'
+];
+
+const streetNames = [
+    'Industrivej',
+    'Algade',
+    'Ringstedvej',
+    'Københavnsvej',
+    'Skomagergade',
+    'Vindingevej',
+    'Holbækvej',
+    'Møllehusvej',
+    'Søndre Ringvej',
+    'Trekroner Centervej'
+];
+
+function selectStopsForRoute(routeId) {
+    return pool.query(
+        `SELECT
+            delivery_id,
+            route_id,
+            stop_order,
+            customer_name,
+            customer_phone,
+            address,
+            postal_code,
+            city,
+            packages_count,
+            weight_kg,
+            volume_m3,
+            contents,
+            estimated_arrival,
+            status,
+            photo_url
+         FROM deliveries
+         WHERE route_id = $1
+         ORDER BY stop_order ASC`,
+        [routeId]
+    );
+}
+
+async function createDemoStops(routeId) {
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        for (
+            let stopOrder = 1;
+            stopOrder <= 10;
+            stopOrder += 1
+        ) {
+            const customerIndex =
+                (stopOrder + routeId) %
+                customerNames.length;
+
+            const addressIndex =
+                stopOrder % streetNames.length;
+
+            const customerName =
+                `${customerNames[customerIndex]} ` +
+                `(Stop ${stopOrder})`;
+
+            const customerPhone =
+                `+45 20 12 34 ${String(
+                    ((stopOrder - 1) % 10) + 1
+                ).padStart(2, '0')}`;
+
+            const address =
+                `${streetNames[addressIndex]} ` +
+                `${stopOrder * 2}, 4000 Roskilde`;
+
+            const packagesCount =
+                (stopOrder % 5) + 1;
+
+            await client.query(
+                `INSERT INTO deliveries (
+                    route_id,
+                    stop_order,
+                    customer_name,
+                    customer_phone,
+                    address,
+                    postal_code,
+                    city,
+                    packages_count,
+                    weight_kg,
+                    volume_m3,
+                    contents,
+                    status
+                )
+                VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4,
+                    $5,
+                    $6,
+                    $7,
+                    $8,
+                    $9,
+                    $10,
+                    $11,
+                    $12
+                )`,
+                [
+                    routeId,
+                    stopOrder,
+                    customerName,
+                    customerPhone,
+                    address,
+                    '4000',
+                    'Roskilde',
+                    packagesCount,
+                    packagesCount * 8.39,
+                    1.2,
+                    'Blandet gods',
+                    'VENTER'
+                ]
+            );
+        }
+
+        await client.query('COMMIT');
+    } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
+router.get(
+    '/api/routes/:routeId/stops',
+    async (req, res) => {
+        const routeId = parsePositiveInteger(
+            req.params.routeId
+        );
+
+        if (!routeId) {
+            return res.status(400).json({
+                error: 'Ugyldigt tur-ID'
+            });
+        }
+
+        try {
+            const routeResult = await pool.query(
+                `SELECT
+                    route_id,
+                    driver_id,
+                    route_date,
+                    status
+                 FROM routes
+                 WHERE route_id = $1`,
+                [routeId]
+            );
+
+            if (routeResult.rowCount === 0) {
+                return res.status(404).json({
+                    error: 'Turen blev ikke fundet'
+                });
+            }
+
+            let result = await selectStopsForRoute(routeId);
+
+            if (result.rows.length === 0) {
+                await createDemoStops(routeId);
+                result = await selectStopsForRoute(routeId);
+            }
+
+            return res.status(200).json(result.rows);
+        } catch (err) {
+            console.error(
+                'Databasefejl ved hentning af stop:',
+                err
+            );
+
+            return res.status(500).json({
+                error: 'Kunne ikke hente stop',
+                details: err.message
+            });
+        }
+    }
+);
+
+router.post(
+    '/api/deliveries/:deliveryId/sms',
+    async (req, res) => {
+        const deliveryId = parsePositiveInteger(
+            req.params.deliveryId
+        );
+
+        if (!deliveryId) {
+            return res.status(400).json({
+                error: 'Ugyldigt leverings-ID'
+            });
+        }
+
+        try {
+            const result = await pool.query(
+                `SELECT
+                    delivery_id,
+                    customer_name,
+                    customer_phone
+                 FROM deliveries
+                 WHERE delivery_id = $1`,
+                [deliveryId]
+            );
+
+            if (result.rowCount === 0) {
+                return res.status(404).json({
+                    error: 'Leveringen blev ikke fundet'
+                });
+            }
+
+            const delivery = result.rows[0];
+            console.log(
+                '[SMS-LOG]',
+                JSON.stringify({
+                    deliveryId,
+                    customerName: delivery.customer_name,
+                    phone: delivery.customer_phone || null,
+                    message: String(req.body.message || '').trim(),
+                    createdAt: new Date().toISOString()
+                })
+            );
+
+            return res.status(200).json({
+                success: true,
+                logged: true,
+                phone: delivery.customer_phone || null
+            });
+        } catch (err) {
+            console.error('Fejl ved SMS-logning:', err);
+            return res.status(500).json({
+                error: 'Kunne ikke logge SMS-forsøg'
+            });
+        }
+    }
+);
+
+router.post(
+    '/api/deliveries/:deliveryId/photo',
+    upload.single('photo'),
+    async (req, res) => {
+        const deliveryId = parsePositiveInteger(
+            req.params.deliveryId
+        );
+        const requestedStatus = String(
+            req.body.status || 'LEVERET'
+        ).trim().toUpperCase();
+
+        if (!deliveryId) {
+            removeUploadedFile(req.file);
+
+            return res.status(400).json({
+                error: 'Ugyldigt leverings-ID'
+            });
+        }
+
+        if (!['LEVERET', 'VENTER'].includes(requestedStatus)) {
+            removeUploadedFile(req.file);
+
+            return res.status(400).json({
+                error: 'Ugyldig leveringsstatus'
+            });
+        }
+
+        const photoPath = requestedStatus === 'LEVERET' && req.file
+            ? `/uploads/${req.file.filename}`
+            : null;
+
+        try {
+            let result;
+
+            if (photoPath) {
+                result = await pool.query(
+                    `UPDATE deliveries
+                     SET
+                        status = $1,
+                        photo_url = $2
+                     WHERE delivery_id = $3
+                     RETURNING
+                        delivery_id,
+                        route_id,
+                        stop_order,
+                        customer_name,
+                        status,
+                        photo_url`,
+                    [
+                        'LEVERET',
+                        photoPath,
+                        deliveryId
+                    ]
+                );
+            } else if (requestedStatus === 'VENTER') {
+                result = await pool.query(
+                    `UPDATE deliveries
+                     SET
+                        status = $1,
+                        photo_url = NULL
+                     WHERE delivery_id = $2
+                     RETURNING
+                        delivery_id,
+                        route_id,
+                        stop_order,
+                        customer_name,
+                        status,
+                        photo_url`,
+                    [
+                        requestedStatus,
+                        deliveryId
+                    ]
+                );
+            } else {
+                result = await pool.query(
+                    `UPDATE deliveries
+                     SET status = $1
+                     WHERE delivery_id = $2
+                     RETURNING
+                        delivery_id,
+                        route_id,
+                        stop_order,
+                        customer_name,
+                        status,
+                        photo_url`,
+                    [
+                        requestedStatus,
+                        deliveryId
+                    ]
+                );
+            }
+
+            if (result.rowCount === 0) {
+                removeUploadedFile(req.file);
+
+                return res.status(404).json({
+                    error: 'Leveringen blev ikke fundet'
+                });
+            }
+
+            const delivery = result.rows[0];
+            const routeResult = await pool.query(
+                `SELECT status
+                 FROM routes
+                 WHERE route_id = $1`,
+                [delivery.route_id]
+            );
+            const storedRouteStatus = routeResult.rows[0]
+                ? routeResult.rows[0].status
+                : 'PLANLAGT';
+            const routeStatus = await getEffectiveRouteStatus(
+                delivery.route_id,
+                storedRouteStatus
+            );
+
+            await pool.query(
+                `UPDATE routes
+                 SET status = $1
+                 WHERE route_id = $2`,
+                [routeStatus, delivery.route_id]
+            );
+
+            return res.status(200).json({
+                success: true,
+                updatedRows: result.rowCount,
+                photoUrl: photoPath,
+                routeStatus,
+                delivery
+            });
+        } catch (err) {
+            removeUploadedFile(req.file);
+
+            console.error(
+                'Fejl ved opdatering af levering:',
+                err
+            );
+
+            return res.status(500).json({
+                error: 'Kunne ikke opdatere levering',
+                details: err.message
+            });
+        }
+    }
+);
+
+module.exports = router;
