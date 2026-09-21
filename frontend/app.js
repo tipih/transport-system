@@ -226,6 +226,7 @@
             document.getElementById('routeSelectView').classList.remove('hidden');
             document.getElementById('stopsView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.add('hidden');
+            document.getElementById('deliveryEventView').classList.add('hidden');
             document.getElementById('hdrRouteInfo').textContent = "Ingen tur valgt";
 
             try {
@@ -372,12 +373,16 @@
             if (!stop) return;
 
             document.getElementById('stopsView').classList.add('hidden');
+            document.getElementById('deliveryEventView').classList.add('hidden');
+            document.getElementById('deliveryCommentView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.remove('hidden');
             renderDeliveryDetail(stop);
         }
 
         // Returns from the delivery detail workflow to the stop list.
         function showStopsList() {
+            document.getElementById('deliveryEventView').classList.add('hidden');
+            document.getElementById('deliveryCommentView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.add('hidden');
             document.getElementById('stopsView').classList.remove('hidden');
         }
@@ -388,6 +393,8 @@
             const deliveryId = stop.delivery_id || stop.id;
             const hasPhoto = Boolean(stop.photo_url);
             const hasScannedBarcode = Boolean(scannedDeliveries[deliveryId]);
+            const hasEvents = Number(stop.event_count || 0) > 0;
+            const hasComments = Number(stop.comment_count || 0) > 0;
             const canCompleteDelivery = hasPhoto && hasScannedBarcode;
             const customerPhone = stop.customer_phone || '';
             const postalCode = stop.postal_code || '';
@@ -422,9 +429,9 @@
                     </div>
                     <div class="detail-actions">
                         <button class="detail-action-row" type="button" onclick="markBarcodeScanned(${deliveryId})"><span>Scan stregkode</span><span class="circle ${hasScannedBarcode ? 'checked' : ''}"></span></button>
-                        <button class="detail-action-row" type="button"><span>Begivenhed</span><span class="circle"></span></button>
+                        <button class="detail-action-row" type="button" onclick="showDeliveryEvents(${deliveryId})"><span>Begivenhed</span><span class="circle ${hasEvents ? 'checked' : ''}"></span></button>
                         <button class="detail-action-row" type="button" onclick="triggerCamera(${deliveryId})"><span>Billeder</span><span class="circle ${hasPhoto ? 'checked' : ''}"></span></button>
-                        <button class="detail-action-row" type="button"><span>Kommentar</span><span class="circle"></span></button>
+                        <button class="detail-action-row" type="button" onclick="showDeliveryComments(${deliveryId})"><span>Kommentar</span><span class="circle ${hasComments ? 'checked' : ''}"></span></button>
                         <button class="detail-action-row" type="button"><span>Underskrift</span><span class="circle"></span></button>
                     </div>
                     <div class="delivery-note">Må stilles foran dør i gadeplan</div>
@@ -465,6 +472,184 @@
             }
 
             await markDeliveredOnly(deliveryId);
+        }
+
+        // Opens the event view for a delivery and loads existing backend events.
+        async function showDeliveryEvents(deliveryId) {
+            const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+            if (!stop) return;
+
+            document.getElementById('deliveryDetailView').classList.add('hidden');
+            document.getElementById('deliveryEventView').classList.remove('hidden');
+
+            const container = document.getElementById('deliveryEventContainer');
+            container.innerHTML = '<div class="card"><p>Henter begivenheder...</p></div>';
+
+            try {
+                const res = await fetch(`/api/deliveries/${deliveryId}/events`);
+                const events = await res.json();
+
+                if (!res.ok) {
+                    throw new Error(events.error || 'Kunne ikke hente begivenheder');
+                }
+
+                renderDeliveryEvents(stop, events);
+            } catch (err) {
+                console.error(err);
+                container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af begivenheder</p><button class="btn btn-back" onclick="showDeliveryDetail(${deliveryId})">‹</button></div>`;
+            }
+        }
+
+        // Renders backend events and a textarea for adding a new event.
+        function renderDeliveryEvents(stop, events) {
+            const deliveryId = stop.delivery_id || stop.id;
+            const eventItems = events.length
+                ? events.map(event => {
+                    const createdAt = new Date(event.created_at).toLocaleString('da-DK');
+                    return `<div class="event-item">${event.event_text}<span class="event-time">${createdAt}</span></div>`;
+                }).join('')
+                : '<p>Ingen begivenheder endnu.</p>';
+
+            document.getElementById('deliveryEventContainer').innerHTML = `
+                <div class="card">
+                    <div class="stop-brand">
+                        <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
+                        <span>Stop ${stop.stop_order}</span>
+                    </div>
+                    <h3>Begivenhed</h3>
+                    <p style="margin-top: 6px; color: #07566d;">${stop.customer_name}</p>
+                    <div class="event-list">${eventItems}</div>
+                    <label class="stop-section-label" for="eventText-${deliveryId}">Ny begivenhed</label>
+                    <textarea class="event-input" id="eventText-${deliveryId}" placeholder="Skriv ny begivenhed for dette stop"></textarea>
+                    <div class="event-footer">
+                        <button class="btn btn-back" onclick="closeDeliveryEvents(${deliveryId})">‹</button>
+                        <button class="btn btn-complete" onclick="closeDeliveryEvents(${deliveryId})">Gem og luk</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Saves a new event if text was entered, then returns to the detail view.
+        async function closeDeliveryEvents(deliveryId) {
+            const textarea = document.getElementById(`eventText-${deliveryId}`);
+            const eventText = textarea ? textarea.value.trim() : '';
+
+            if (eventText) {
+                try {
+                    const res = await fetch(`/api/deliveries/${deliveryId}/events`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            driver_id: currentDriver ? currentDriver.driver_id : null,
+                            event_text: eventText
+                        })
+                    });
+                    const data = await res.json();
+
+                    if (!res.ok) {
+                        throw new Error(data.error || 'Kunne ikke gemme begivenhed');
+                    }
+                } catch (err) {
+                    console.error(err);
+                    alert(err.message || 'Fejl ved gemning af begivenhed');
+                    return;
+                }
+            }
+
+            if (activeRoute) {
+                await loadStops(activeRoute.route_id);
+            }
+
+            showDeliveryDetail(deliveryId);
+        }
+
+        // Opens the comment view for a delivery and loads existing backend comments.
+        async function showDeliveryComments(deliveryId) {
+            const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+            if (!stop) return;
+
+            document.getElementById('deliveryDetailView').classList.add('hidden');
+            document.getElementById('deliveryCommentView').classList.remove('hidden');
+
+            const container = document.getElementById('deliveryCommentContainer');
+            container.innerHTML = '<div class="card"><p>Henter kommentarer...</p></div>';
+
+            try {
+                const res = await fetch(`/api/deliveries/${deliveryId}/comments`);
+                const comments = await res.json();
+
+                if (!res.ok) {
+                    throw new Error(comments.error || 'Kunne ikke hente kommentarer');
+                }
+
+                renderDeliveryComments(stop, comments);
+            } catch (err) {
+                console.error(err);
+                container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af kommentarer</p><button class="btn btn-back" onclick="showDeliveryDetail(${deliveryId})">‹</button></div>`;
+            }
+        }
+
+        // Renders backend comments and a textarea for adding a new comment.
+        function renderDeliveryComments(stop, comments) {
+            const deliveryId = stop.delivery_id || stop.id;
+            const commentItems = comments.length
+                ? comments.map(comment => {
+                    const createdAt = new Date(comment.created_at).toLocaleString('da-DK');
+                    return `<div class="event-item">${comment.comment_text}<span class="event-time">${createdAt}</span></div>`;
+                }).join('')
+                : '<p>Ingen kommentarer endnu.</p>';
+
+            document.getElementById('deliveryCommentContainer').innerHTML = `
+                <div class="card">
+                    <div class="stop-brand">
+                        <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
+                        <span>Stop ${stop.stop_order}</span>
+                    </div>
+                    <h3>Kommentar</h3>
+                    <p style="margin-top: 6px; color: #07566d;">${stop.customer_name}</p>
+                    <div class="event-list">${commentItems}</div>
+                    <label class="stop-section-label" for="commentText-${deliveryId}">Ny kommentar</label>
+                    <textarea class="event-input" id="commentText-${deliveryId}" placeholder="Skriv ny kommentar for dette stop"></textarea>
+                    <div class="event-footer">
+                        <button class="btn btn-back" onclick="closeDeliveryComments(${deliveryId})">‹</button>
+                        <button class="btn btn-complete" onclick="closeDeliveryComments(${deliveryId})">Gem og luk</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Saves a new comment if text was entered, then returns to the detail view.
+        async function closeDeliveryComments(deliveryId) {
+            const textarea = document.getElementById(`commentText-${deliveryId}`);
+            const commentText = textarea ? textarea.value.trim() : '';
+
+            if (commentText) {
+                try {
+                    const res = await fetch(`/api/deliveries/${deliveryId}/comments`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            driver_id: currentDriver ? currentDriver.driver_id : null,
+                            comment_text: commentText
+                        })
+                    });
+                    const data = await res.json();
+
+                    if (!res.ok) {
+                        throw new Error(data.error || 'Kunne ikke gemme kommentar');
+                    }
+                } catch (err) {
+                    console.error(err);
+                    alert(err.message || 'Fejl ved gemning af kommentar');
+                    return;
+                }
+            }
+
+            if (activeRoute) {
+                await loadStops(activeRoute.route_id);
+            }
+
+            showDeliveryDetail(deliveryId);
         }
 
         // Stores the selected stop ID and opens the device camera/file picker.

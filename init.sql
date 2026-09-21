@@ -29,6 +29,22 @@ CREATE TABLE IF NOT EXISTS deliveries (
     photo_url TEXT
 );
 
+CREATE TABLE IF NOT EXISTS delivery_events (
+    event_id SERIAL PRIMARY KEY,
+    delivery_id INT REFERENCES deliveries(delivery_id) ON DELETE CASCADE,
+    event_text TEXT NOT NULL,
+    created_by_driver_id INT REFERENCES drivers(driver_id),
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS delivery_comments (
+    comment_id SERIAL PRIMARY KEY,
+    delivery_id INT REFERENCES deliveries(delivery_id) ON DELETE CASCADE,
+    comment_text TEXT NOT NULL,
+    created_by_driver_id INT REFERENCES drivers(driver_id),
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
 INSERT INTO drivers (driver_id, name, pin) VALUES 
 (1, 'Lars Jensen', '1234'),
 (2, 'Mette Hansen', '1234'),

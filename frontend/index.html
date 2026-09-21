@@ -48,7 +48,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Transport Chauffør App</title>
-    <link rel="stylesheet" href="styles.css?v=delivery-detail-4">
+    <link rel="stylesheet" href="styles.css?v=delivery-events-1">
 </head>
 <body>
 
@@ -110,11 +110,19 @@
             <div id="deliveryDetailView" class="hidden">
                 <div id="deliveryDetailContainer">Henter levering...</div>
             </div>
+
+            <div id="deliveryEventView" class="hidden">
+                <div id="deliveryEventContainer">Henter begivenheder...</div>
+            </div>
+
+            <div id="deliveryCommentView" class="hidden">
+                <div id="deliveryCommentContainer">Henter kommentarer...</div>
+            </div>
         </main>
     </div>
 
     <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden">
 
-    <script src="app.js?v=delivery-detail-4" defer></script>
+    <script src="app.js?v=delivery-comments-1" defer></script>
 </body>
 </html>

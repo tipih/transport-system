@@ -57,7 +57,17 @@ function selectStopsForRoute(routeId) {
             contents,
             estimated_arrival,
             status,
-            photo_url
+            photo_url,
+            (
+                SELECT COUNT(*)
+                FROM delivery_events
+                WHERE delivery_events.delivery_id = deliveries.delivery_id
+            )::int AS event_count,
+            (
+                SELECT COUNT(*)
+                FROM delivery_comments
+                WHERE delivery_comments.delivery_id = deliveries.delivery_id
+            )::int AS comment_count
          FROM deliveries
          WHERE route_id = $1
          ORDER BY stop_order ASC`,
@@ -201,6 +211,230 @@ router.get(
 
             return res.status(500).json({
                 error: 'Kunne ikke hente stop',
+                details: err.message
+            });
+        }
+    }
+);
+
+router.get(
+    '/api/deliveries/:deliveryId/events',
+    async (req, res) => {
+        const deliveryId = parsePositiveInteger(
+            req.params.deliveryId
+        );
+
+        if (!deliveryId) {
+            return res.status(400).json({
+                error: 'Ugyldigt leverings-ID'
+            });
+        }
+
+        try {
+            const result = await pool.query(
+                `SELECT
+                    event_id,
+                    delivery_id,
+                    event_text,
+                    created_by_driver_id,
+                    created_at
+                 FROM delivery_events
+                 WHERE delivery_id = $1
+                 ORDER BY created_at DESC,
+                    event_id DESC`,
+                [deliveryId]
+            );
+
+            return res.status(200).json(result.rows);
+        } catch (err) {
+            console.error('Fejl ved hentning af begivenheder:', err);
+            return res.status(500).json({
+                error: 'Kunne ikke hente begivenheder',
+                details: err.message
+            });
+        }
+    }
+);
+
+router.post(
+    '/api/deliveries/:deliveryId/events',
+    async (req, res) => {
+        const deliveryId = parsePositiveInteger(
+            req.params.deliveryId
+        );
+        const driverId = req.body.driver_id
+            ? parsePositiveInteger(req.body.driver_id)
+            : null;
+        const eventText = String(
+            req.body.event_text || ''
+        ).trim();
+
+        if (!deliveryId) {
+            return res.status(400).json({
+                error: 'Ugyldigt leverings-ID'
+            });
+        }
+
+        if (!eventText) {
+            return res.status(400).json({
+                error: 'Begivenhedstekst skal udfyldes'
+            });
+        }
+
+        try {
+            const deliveryResult = await pool.query(
+                `SELECT delivery_id
+                 FROM deliveries
+                 WHERE delivery_id = $1`,
+                [deliveryId]
+            );
+
+            if (deliveryResult.rowCount === 0) {
+                return res.status(404).json({
+                    error: 'Leveringen blev ikke fundet'
+                });
+            }
+
+            const result = await pool.query(
+                `INSERT INTO delivery_events (
+                    delivery_id,
+                    event_text,
+                    created_by_driver_id
+                 )
+                 VALUES ($1, $2, $3)
+                 RETURNING
+                    event_id,
+                    delivery_id,
+                    event_text,
+                    created_by_driver_id,
+                    created_at`,
+                [
+                    deliveryId,
+                    eventText,
+                    driverId
+                ]
+            );
+
+            return res.status(201).json({
+                success: true,
+                event: result.rows[0]
+            });
+        } catch (err) {
+            console.error('Fejl ved oprettelse af begivenhed:', err);
+            return res.status(500).json({
+                error: 'Kunne ikke gemme begivenhed',
+                details: err.message
+            });
+        }
+    }
+);
+
+router.get(
+    '/api/deliveries/:deliveryId/comments',
+    async (req, res) => {
+        const deliveryId = parsePositiveInteger(
+            req.params.deliveryId
+        );
+
+        if (!deliveryId) {
+            return res.status(400).json({
+                error: 'Ugyldigt leverings-ID'
+            });
+        }
+
+        try {
+            const result = await pool.query(
+                `SELECT
+                    comment_id,
+                    delivery_id,
+                    comment_text,
+                    created_by_driver_id,
+                    created_at
+                 FROM delivery_comments
+                 WHERE delivery_id = $1
+                 ORDER BY created_at DESC,
+                    comment_id DESC`,
+                [deliveryId]
+            );
+
+            return res.status(200).json(result.rows);
+        } catch (err) {
+            console.error('Fejl ved hentning af kommentarer:', err);
+            return res.status(500).json({
+                error: 'Kunne ikke hente kommentarer',
+                details: err.message
+            });
+        }
+    }
+);
+
+router.post(
+    '/api/deliveries/:deliveryId/comments',
+    async (req, res) => {
+        const deliveryId = parsePositiveInteger(
+            req.params.deliveryId
+        );
+        const driverId = req.body.driver_id
+            ? parsePositiveInteger(req.body.driver_id)
+            : null;
+        const commentText = String(
+            req.body.comment_text || ''
+        ).trim();
+
+        if (!deliveryId) {
+            return res.status(400).json({
+                error: 'Ugyldigt leverings-ID'
+            });
+        }
+
+        if (!commentText) {
+            return res.status(400).json({
+                error: 'Kommentartekst skal udfyldes'
+            });
+        }
+
+        try {
+            const deliveryResult = await pool.query(
+                `SELECT delivery_id
+                 FROM deliveries
+                 WHERE delivery_id = $1`,
+                [deliveryId]
+            );
+
+            if (deliveryResult.rowCount === 0) {
+                return res.status(404).json({
+                    error: 'Leveringen blev ikke fundet'
+                });
+            }
+
+            const result = await pool.query(
+                `INSERT INTO delivery_comments (
+                    delivery_id,
+                    comment_text,
+                    created_by_driver_id
+                 )
+                 VALUES ($1, $2, $3)
+                 RETURNING
+                    comment_id,
+                    delivery_id,
+                    comment_text,
+                    created_by_driver_id,
+                    created_at`,
+                [
+                    deliveryId,
+                    commentText,
+                    driverId
+                ]
+            );
+
+            return res.status(201).json({
+                success: true,
+                comment: result.rows[0]
+            });
+        } catch (err) {
+            console.error('Fejl ved oprettelse af kommentar:', err);
+            return res.status(500).json({
+                error: 'Kunne ikke gemme kommentar',
                 details: err.message
             });
         }

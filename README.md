@@ -213,6 +213,48 @@ Request JSON:
 
 A real SMS provider can be connected to this endpoint later.
 
+### Delivery events
+
+`GET /api/deliveries/:deliveryId/events`
+
+Returns all saved events for one delivery stop, newest first.
+
+`POST /api/deliveries/:deliveryId/events`
+
+Stores a new event for one delivery stop.
+
+Request JSON:
+
+```json
+{
+  "driver_id": 1,
+  "event_text": "Kunden var ikke hjemme"
+}
+```
+
+Events belong to the selected delivery through `delivery_id`, so each stop has its own event history.
+
+### Delivery comments
+
+`GET /api/deliveries/:deliveryId/comments`
+
+Returns all saved comments for one delivery stop, newest first.
+
+`POST /api/deliveries/:deliveryId/comments`
+
+Stores a new comment for one delivery stop.
+
+Request JSON:
+
+```json
+{
+  "driver_id": 1,
+  "comment_text": "Kunden ønsker levering ved bagdør"
+}
+```
+
+Comments belong to the selected delivery through `delivery_id`, so each stop has its own comment history.
+
 ### Delivery completion and reset
 
 `POST /api/deliveries/:deliveryId/photo`
@@ -265,6 +307,24 @@ Stores delivery stops and customer data:
 - `estimated_arrival`
 - `status`
 - `photo_url`
+
+### `delivery_events`
+
+Stores event notes for individual delivery stops:
+
+- `delivery_id`
+- `event_text`
+- `created_by_driver_id`
+- `created_at`
+
+### `delivery_comments`
+
+Stores comments for individual delivery stops:
+
+- `delivery_id`
+- `comment_text`
+- `created_by_driver_id`
+- `created_at`
 
 `init.sql` creates the tables and demo data for a fresh database volume.
 

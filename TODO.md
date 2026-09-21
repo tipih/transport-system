@@ -53,6 +53,8 @@
 - [x] Delivery photo upload
 - [x] Mark delivered with or without a photo
 - [x] Reset a mistaken delivery completion
+- [x] Delivery event view with backend persistence
+- [x] Delivery comment view with backend persistence
 - [x] Frontend split into `index.html`, `styles.css`, and `app.js`
 - [x] Backend split into route, service, utility, config, and database modules
 - [x] Project README

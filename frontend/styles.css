@@ -59,6 +59,11 @@
         .btn-back { min-height: 54px; margin-top: 0; background: #14b8d6; font-size: 1.6rem; }
         .btn-complete { min-height: 54px; margin-top: 0; background: #14b8d6; }
         .btn-complete:disabled { background: #adb5bd; cursor: not-allowed; }
+        .event-list { display: grid; gap: 10px; margin: 14px 0; }
+        .event-item { padding: 10px; border-left: 4px solid #075e73; background: #f8fafc; color: #07566d; }
+        .event-time { display: block; margin-top: 5px; color: #64748b; font-size: 0.78rem; }
+        .event-input { width: 100%; min-height: 130px; margin-top: 10px; padding: 10px; border: 1px solid #b7c8ce; border-radius: 6px; color: #07566d; font-size: 1rem; resize: vertical; }
+        .event-footer { display: grid; grid-template-columns: 56px 1fr; gap: 14px; align-items: center; margin-top: 14px; }
         .route-active { border: 2px solid var(--success); background: #f0fff4; box-shadow: 0 3px 8px rgba(40,167,69,0.18); }
         .route-active-label { display: inline-block; margin-bottom: 8px; padding: 4px 8px; border-radius: 4px; color: #155724; background: #d4edda; font-size: 12px; font-weight: bold; text-transform: uppercase; }
         .badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; background: #e9ecef; }
