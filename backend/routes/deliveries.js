@@ -58,6 +58,7 @@ function selectStopsForRoute(routeId) {
             estimated_arrival,
             status,
             photo_url,
+            signature_url,
             (
                 SELECT COUNT(*)
                 FROM delivery_events
@@ -435,6 +436,74 @@ router.post(
             console.error('Fejl ved oprettelse af kommentar:', err);
             return res.status(500).json({
                 error: 'Kunne ikke gemme kommentar',
+                details: err.message
+            });
+        }
+    }
+);
+
+router.post(
+    '/api/deliveries/:deliveryId/signature',
+    upload.single('signature'),
+    async (req, res) => {
+        const deliveryId = parsePositiveInteger(
+            req.params.deliveryId
+        );
+
+        if (!deliveryId) {
+            removeUploadedFile(req.file);
+
+            return res.status(400).json({
+                error: 'Ugyldigt leverings-ID'
+            });
+        }
+
+        if (!req.file) {
+            return res.status(400).json({
+                error: 'Underskrift mangler'
+            });
+        }
+
+        const signaturePath = `/uploads/${req.file.filename}`;
+
+        try {
+            const result = await pool.query(
+                `UPDATE deliveries
+                 SET signature_url = $1
+                 WHERE delivery_id = $2
+                 RETURNING
+                    delivery_id,
+                    route_id,
+                    stop_order,
+                    customer_name,
+                    status,
+                    signature_url`,
+                [
+                    signaturePath,
+                    deliveryId
+                ]
+            );
+
+            if (result.rowCount === 0) {
+                removeUploadedFile(req.file);
+
+                return res.status(404).json({
+                    error: 'Leveringen blev ikke fundet'
+                });
+            }
+
+            return res.status(200).json({
+                success: true,
+                signatureUrl: signaturePath,
+                delivery: result.rows[0]
+            });
+        } catch (err) {
+            removeUploadedFile(req.file);
+
+            console.error('Fejl ved gemning af underskrift:', err);
+
+            return res.status(500).json({
+                error: 'Kunne ikke gemme underskrift',
                 details: err.message
             });
         }

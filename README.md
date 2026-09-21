@@ -255,6 +255,12 @@ Request JSON:
 
 Comments belong to the selected delivery through `delivery_id`, so each stop has its own comment history.
 
+### Delivery signature
+
+`POST /api/deliveries/:deliveryId/signature`
+
+Stores or replaces the signature image for one delivery stop. Send `multipart/form-data` using the field `signature`. The frontend draws the signature on a canvas, converts it to PNG, and uploads it through this endpoint.
+
 ### Delivery completion and reset
 
 `POST /api/deliveries/:deliveryId/photo`
@@ -307,6 +313,7 @@ Stores delivery stops and customer data:
 - `estimated_arrival`
 - `status`
 - `photo_url`
+- `signature_url`
 
 ### `delivery_events`
 

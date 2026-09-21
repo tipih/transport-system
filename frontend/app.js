@@ -375,6 +375,7 @@
             document.getElementById('stopsView').classList.add('hidden');
             document.getElementById('deliveryEventView').classList.add('hidden');
             document.getElementById('deliveryCommentView').classList.add('hidden');
+            document.getElementById('deliverySignatureView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.remove('hidden');
             renderDeliveryDetail(stop);
         }
@@ -383,6 +384,7 @@
         function showStopsList() {
             document.getElementById('deliveryEventView').classList.add('hidden');
             document.getElementById('deliveryCommentView').classList.add('hidden');
+            document.getElementById('deliverySignatureView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.add('hidden');
             document.getElementById('stopsView').classList.remove('hidden');
         }
@@ -395,6 +397,7 @@
             const hasScannedBarcode = Boolean(scannedDeliveries[deliveryId]);
             const hasEvents = Number(stop.event_count || 0) > 0;
             const hasComments = Number(stop.comment_count || 0) > 0;
+            const hasSignature = Boolean(stop.signature_url);
             const canCompleteDelivery = hasPhoto && hasScannedBarcode;
             const customerPhone = stop.customer_phone || '';
             const postalCode = stop.postal_code || '';
@@ -432,7 +435,7 @@
                         <button class="detail-action-row" type="button" onclick="showDeliveryEvents(${deliveryId})"><span>Begivenhed</span><span class="circle ${hasEvents ? 'checked' : ''}"></span></button>
                         <button class="detail-action-row" type="button" onclick="triggerCamera(${deliveryId})"><span>Billeder</span><span class="circle ${hasPhoto ? 'checked' : ''}"></span></button>
                         <button class="detail-action-row" type="button" onclick="showDeliveryComments(${deliveryId})"><span>Kommentar</span><span class="circle ${hasComments ? 'checked' : ''}"></span></button>
-                        <button class="detail-action-row" type="button"><span>Underskrift</span><span class="circle"></span></button>
+                        <button class="detail-action-row" type="button" onclick="showDeliverySignature(${deliveryId})"><span>Underskrift</span><span class="circle ${hasSignature ? 'checked' : ''}"></span></button>
                     </div>
                     <div class="delivery-note">Må stilles foran dør i gadeplan</div>
                     <div class="stop-metrics">
@@ -443,6 +446,7 @@
                     <div class="stop-content"><div class="stop-section-label">Indhold</div><div class="stop-content-value">${stop.contents || '-'}</div></div>
                     <p style="margin-top: 4px;">⏱️ ETA: ${stop.estimated_arrival || '08:00'}</p>
                     ${stop.photo_url ? `<div style="margin-top: 10px;"><img src="${stop.photo_url}" class="photo-preview" alt="Leveringsfoto"></div>` : ''}
+                    ${stop.signature_url ? `<div class="stop-content"><div class="stop-section-label">Underskrift</div><img src="${stop.signature_url}" class="signature-preview" alt="Underskrift"></div>` : ''}
                     ${isDelivered ? `
                         <p style="color: #28a745; font-weight: bold; margin-top: 10px;">✓ Levering gennemført</p>
                         <button class="btn btn-reset" onclick="markNotDelivered(${deliveryId})">Markér som Ikke Leveret</button>
@@ -650,6 +654,131 @@
             }
 
             showDeliveryDetail(deliveryId);
+        }
+
+        // Opens a canvas where the driver can draw and save a signature.
+        function showDeliverySignature(deliveryId) {
+            const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+            if (!stop) return;
+
+            document.getElementById('deliveryDetailView').classList.add('hidden');
+            document.getElementById('deliverySignatureView').classList.remove('hidden');
+
+            document.getElementById('deliverySignatureContainer').innerHTML = `
+                <div class="card">
+                    <div class="stop-brand">
+                        <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
+                        <span>Stop ${stop.stop_order}</span>
+                    </div>
+                    <h3>Underskrift</h3>
+                    <p style="margin-top: 6px; color: #07566d;">${stop.customer_name}</p>
+                    ${stop.signature_url ? `<img src="${stop.signature_url}" class="signature-preview" alt="Eksisterende underskrift">` : ''}
+                    <canvas class="signature-pad" id="signatureCanvas-${deliveryId}" aria-label="Tegn underskrift"></canvas>
+                    <div class="signature-actions">
+                        <button class="btn btn-reset" onclick="clearSignature(${deliveryId})">Ryd</button>
+                        <button class="btn btn-green" onclick="saveSignature(${deliveryId})">Gem underskrift</button>
+                    </div>
+                    <div class="event-footer">
+                        <button class="btn btn-back" onclick="showDeliveryDetail(${deliveryId})">‹</button>
+                        <button class="btn btn-complete" onclick="saveSignature(${deliveryId})">Gem og luk</button>
+                    </div>
+                </div>
+            `;
+
+            setupSignatureCanvas(deliveryId);
+        }
+
+        // Prepares the signature canvas for mouse, pen, and touch drawing.
+        function setupSignatureCanvas(deliveryId) {
+            const canvas = document.getElementById(`signatureCanvas-${deliveryId}`);
+            const context = canvas.getContext('2d');
+            let drawing = false;
+
+            function resizeCanvas() {
+                const rect = canvas.getBoundingClientRect();
+                canvas.width = Math.round(rect.width * window.devicePixelRatio);
+                canvas.height = Math.round(rect.height * window.devicePixelRatio);
+                context.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+                context.lineWidth = 3;
+                context.lineCap = 'round';
+                context.strokeStyle = '#07566d';
+            }
+
+            function point(event) {
+                const rect = canvas.getBoundingClientRect();
+                return {
+                    x: event.clientX - rect.left,
+                    y: event.clientY - rect.top
+                };
+            }
+
+            resizeCanvas();
+
+            canvas.addEventListener('pointerdown', function(event) {
+                drawing = true;
+                canvas.setPointerCapture(event.pointerId);
+                const start = point(event);
+                context.beginPath();
+                context.moveTo(start.x, start.y);
+            });
+
+            canvas.addEventListener('pointermove', function(event) {
+                if (!drawing) return;
+                const nextPoint = point(event);
+                context.lineTo(nextPoint.x, nextPoint.y);
+                context.stroke();
+            });
+
+            canvas.addEventListener('pointerup', function(event) {
+                drawing = false;
+                canvas.releasePointerCapture(event.pointerId);
+            });
+
+            canvas.addEventListener('pointercancel', function() {
+                drawing = false;
+            });
+        }
+
+        // Clears the current signature drawing.
+        function clearSignature(deliveryId) {
+            const canvas = document.getElementById(`signatureCanvas-${deliveryId}`);
+            const context = canvas.getContext('2d');
+            context.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // Uploads the drawn signature as a PNG image and returns to the detail view.
+        async function saveSignature(deliveryId) {
+            const canvas = document.getElementById(`signatureCanvas-${deliveryId}`);
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+
+            if (!blob) {
+                alert('Underskrift kunne ikke gemmes');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('signature', blob, `signature-${deliveryId}.png`);
+
+            try {
+                const res = await fetch(`/api/deliveries/${deliveryId}/signature`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+
+                if (!res.ok) {
+                    throw new Error(data.error || 'Kunne ikke gemme underskrift');
+                }
+
+                if (activeRoute) {
+                    await loadStops(activeRoute.route_id);
+                }
+
+                showDeliveryDetail(deliveryId);
+            } catch (err) {
+                console.error(err);
+                alert(err.message || 'Fejl ved upload af underskrift');
+            }
         }
 
         // Stores the selected stop ID and opens the device camera/file picker.

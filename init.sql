@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS deliveries (
     contents TEXT,
     estimated_arrival VARCHAR(10),
     status VARCHAR(50) DEFAULT 'PLANLAGT',
-    photo_url TEXT
+    photo_url TEXT,
+    signature_url TEXT
 );
 
 CREATE TABLE IF NOT EXISTS delivery_events (
