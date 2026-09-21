@@ -282,7 +282,7 @@ router.post(
             });
         }
 
-        if (!['LEVERET', 'VENTER'].includes(requestedStatus)) {
+        if (!['LEVERET', 'VENTER', 'FOTO'].includes(requestedStatus)) {
             removeUploadedFile(req.file);
 
             return res.status(400).json({
@@ -290,14 +290,31 @@ router.post(
             });
         }
 
-        const photoPath = requestedStatus === 'LEVERET' && req.file
+        const photoPath = ['LEVERET', 'FOTO'].includes(requestedStatus) && req.file
             ? `/uploads/${req.file.filename}`
             : null;
 
         try {
             let result;
 
-            if (photoPath) {
+            if (photoPath && requestedStatus === 'FOTO') {
+                result = await pool.query(
+                    `UPDATE deliveries
+                     SET photo_url = $1
+                     WHERE delivery_id = $2
+                     RETURNING
+                        delivery_id,
+                        route_id,
+                        stop_order,
+                        customer_name,
+                        status,
+                        photo_url`,
+                    [
+                        photoPath,
+                        deliveryId
+                    ]
+                );
+            } else if (photoPath) {
                 result = await pool.query(
                     `UPDATE deliveries
                      SET

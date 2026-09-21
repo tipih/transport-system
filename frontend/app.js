@@ -1,6 +1,8 @@
         let currentDriver = JSON.parse(localStorage.getItem('currentDriver')) || null;
         let activeRoute = JSON.parse(localStorage.getItem('activeRoute')) || null;
         let currentStopId = null;
+        let currentStops = [];
+        let scannedDeliveries = {};
 
         // Updates the clock and date shown in the application header.
         function updateClock() {
@@ -223,6 +225,7 @@
         async function loadRoutes() {
             document.getElementById('routeSelectView').classList.remove('hidden');
             document.getElementById('stopsView').classList.add('hidden');
+            document.getElementById('deliveryDetailView').classList.add('hidden');
             document.getElementById('hdrRouteInfo').textContent = "Ingen tur valgt";
 
             try {
@@ -271,6 +274,7 @@
 
             document.getElementById('routeSelectView').classList.add('hidden');
             document.getElementById('stopsView').classList.remove('hidden');
+            document.getElementById('deliveryDetailView').classList.add('hidden');
 
             loadStops(route.route_id);
             updateLocation();
@@ -280,6 +284,7 @@
         function resetActiveRoute() {
             localStorage.removeItem('activeRoute');
             activeRoute = null;
+            currentStops = [];
             loadRoutes();
         }
 
@@ -291,6 +296,7 @@
             try {
                 const res = await fetch(`/api/routes/${routeId}/stops`);
                 const stops = await res.json();
+                currentStops = stops;
                 container.innerHTML = '';
 
                 if(stops.length === 0) {
@@ -306,9 +312,6 @@
                     const postalCode = stop.postal_code || '';
                     const city = stop.city || '';
                     const phoneLabel = customerPhone || 'Telefonnummer ikke registreret';
-                    const phoneField = customerPhone
-                        ? `<p style="margin-top: 4px; font-size: 0.86rem;">☎ ${phoneLabel}</p>`
-                        : `<input class="phone-input" id="phone-${deliveryId}" type="tel" inputmode="tel" placeholder="Indtast kundens telefonnummer" aria-label="Kundens telefonnummer">`;
                     const card = document.createElement('div');
                     card.className = `card ${isDelivered ? 'stop-completed' : ''}`;
                     card.innerHTML = `
@@ -330,14 +333,14 @@
                                 rel="noopener noreferrer"
                                 aria-label="Start navigation to ${stop.address}"
                             >${stop.address}</a><br>${postalCode} ${city}</p>
-                            ${phoneField}
+                            <p style="margin-top: 4px; font-size: 0.86rem;">☎ ${phoneLabel}</p>
+                            <div class="stop-actions">
+                                <button class="btn stop-action" onclick="logSms(${deliveryId})">✉ Send SMS</button>
+                                <button class="btn stop-action" onclick="callCustomer('${customerPhone.replace(/'/g, "\\'")}', ${deliveryId})">☎ Ring kunden op</button>
+                                <button class="btn stop-action navigation" onclick="navigateToAddress('${stop.address.replace(/'/g, "\\'")}')">➤ Navigér</button>
+                            </div>
+                            <div class="delivery-note">Må stilles foran dør i gadeplan</div>
                         </div>
-                        <div class="stop-actions">
-                            <button class="btn stop-action" onclick="logSms(${deliveryId})">✉ Send SMS</button>
-                            <button class="btn stop-action" onclick="callCustomer('${customerPhone.replace(/'/g, "\\'")}', ${deliveryId})">☎ Ring kunden op</button>
-                            <button class="btn stop-action navigation" onclick="navigateToAddress('${stop.address.replace(/'/g, "\\'")}')">➤ Navigér</button>
-                        </div>
-                        <div class="delivery-note">Må stilles foran dør i gadeplan</div>
                         <div class="stop-metrics">
                             <div class="stop-metric"><strong>Kolli</strong><span>${stop.packages_count || '-'}</span></div>
                             <div class="stop-metric"><strong>Vægt</strong><span>${stop.weight_kg || '-'} kg</span></div>
@@ -348,12 +351,11 @@
 
                         ${stop.photo_url ? `<div style="margin-top: 10px;"><img src="${stop.photo_url}" class="photo-preview" alt="Leveringsfoto"></div>` : ''}
 
-                        ${!isDelivered ? `
-                            <button class="btn btn-purple" onclick="triggerCamera(${deliveryId})">📷 Tag Billede & Lever</button>
-                            <button class="btn btn-green" onclick="markDeliveredOnly(${deliveryId})">Marker som Leveret (Uden Billede)</button>
-                        ` : `
+                        ${isDelivered ? `
                             <p style="color: #28a745; font-weight: bold; margin-top: 10px;">✓ Levering gennemført</p>
                             <button class="btn btn-reset" onclick="markNotDelivered(${deliveryId})">Markér som Ikke Leveret</button>
+                        ` : `
+                            <button class="btn btn-detail" onclick="showDeliveryDetail(${deliveryId})">Levering</button>
                         `}
                     `;
                     container.appendChild(card);
@@ -362,6 +364,107 @@
                 console.error(err);
                 container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af stop</p></div>`;
             }
+        }
+
+        // Opens the delivery detail workflow for one stop.
+        function showDeliveryDetail(deliveryId) {
+            const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+            if (!stop) return;
+
+            document.getElementById('stopsView').classList.add('hidden');
+            document.getElementById('deliveryDetailView').classList.remove('hidden');
+            renderDeliveryDetail(stop);
+        }
+
+        // Returns from the delivery detail workflow to the stop list.
+        function showStopsList() {
+            document.getElementById('deliveryDetailView').classList.add('hidden');
+            document.getElementById('stopsView').classList.remove('hidden');
+        }
+
+        // Renders the BFT-style delivery detail workflow.
+        function renderDeliveryDetail(stop) {
+            const isDelivered = stop.status === 'LEVERET';
+            const deliveryId = stop.delivery_id || stop.id;
+            const hasPhoto = Boolean(stop.photo_url);
+            const hasScannedBarcode = Boolean(scannedDeliveries[deliveryId]);
+            const canCompleteDelivery = hasPhoto && hasScannedBarcode;
+            const customerPhone = stop.customer_phone || '';
+            const postalCode = stop.postal_code || '';
+            const city = stop.city || '';
+            const phoneLabel = customerPhone || 'Telefonnummer ikke registreret';
+            const phoneField = customerPhone
+                ? `<p style="margin-top: 4px; font-size: 0.86rem;">☎ ${phoneLabel}</p>`
+                : `<input class="phone-input" id="phone-${deliveryId}" type="tel" inputmode="tel" placeholder="Indtast kundens telefonnummer" aria-label="Kundens telefonnummer">`;
+            const container = document.getElementById('deliveryDetailContainer');
+
+            container.innerHTML = `
+                <div class="card ${isDelivered ? 'stop-completed' : ''}">
+                    <div class="stop-brand">
+                        <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
+                        <span>Stop ${stop.stop_order}</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <h3>Ordre #${deliveryId}: ${stop.customer_name}</h3>
+                        <span class="badge ${isDelivered ? 'badge-success' : ''}">${stop.status}</span>
+                    </div>
+                    <div class="customer-section">
+                        <h4>Kundeinformation</h4>
+                        <p>${stop.customer_name}</p>
+                        <p class="customer-address"><a
+                            class="address-link"
+                            href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(stop.address)}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label="Start navigation to ${stop.address}"
+                        >${stop.address}</a><br>${postalCode} ${city}</p>
+                        ${phoneField}
+                    </div>
+                    <div class="detail-actions">
+                        <button class="detail-action-row" type="button" onclick="markBarcodeScanned(${deliveryId})"><span>Scan stregkode</span><span class="circle ${hasScannedBarcode ? 'checked' : ''}"></span></button>
+                        <button class="detail-action-row" type="button"><span>Begivenhed</span><span class="circle"></span></button>
+                        <button class="detail-action-row" type="button" onclick="triggerCamera(${deliveryId})"><span>Billeder</span><span class="circle ${hasPhoto ? 'checked' : ''}"></span></button>
+                        <button class="detail-action-row" type="button"><span>Kommentar</span><span class="circle"></span></button>
+                        <button class="detail-action-row" type="button"><span>Underskrift</span><span class="circle"></span></button>
+                    </div>
+                    <div class="delivery-note">Må stilles foran dør i gadeplan</div>
+                    <div class="stop-metrics">
+                        <div class="stop-metric"><strong>Kolli</strong><span>${stop.packages_count || '-'}</span></div>
+                        <div class="stop-metric"><strong>Vægt</strong><span>${stop.weight_kg || '-'} kg</span></div>
+                        <div class="stop-metric"><strong>Volumen</strong><span>${stop.volume_m3 || '-'} m³</span></div>
+                    </div>
+                    <div class="stop-content"><div class="stop-section-label">Indhold</div><div class="stop-content-value">${stop.contents || '-'}</div></div>
+                    <p style="margin-top: 4px;">⏱️ ETA: ${stop.estimated_arrival || '08:00'}</p>
+                    ${stop.photo_url ? `<div style="margin-top: 10px;"><img src="${stop.photo_url}" class="photo-preview" alt="Leveringsfoto"></div>` : ''}
+                    ${isDelivered ? `
+                        <p style="color: #28a745; font-weight: bold; margin-top: 10px;">✓ Levering gennemført</p>
+                        <button class="btn btn-reset" onclick="markNotDelivered(${deliveryId})">Markér som Ikke Leveret</button>
+                    ` : `
+                        <button class="btn btn-green" onclick="markDeliveredOnly(${deliveryId})">Leveret uden billede</button>
+                    `}
+                    <div class="detail-footer">
+                        <button class="btn btn-back" onclick="showStopsList()">‹</button>
+                        <button class="btn btn-complete" type="button" onclick="completeDeliveryFromDetail(${deliveryId})" ${canCompleteDelivery ? '' : 'disabled'}>Udfør</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Temporarily marks the barcode step as complete until scanner validation is implemented.
+        function markBarcodeScanned(deliveryId) {
+            scannedDeliveries[deliveryId] = true;
+            showDeliveryDetail(deliveryId);
+        }
+
+        // Completes a delivery from the detail workflow when required steps are checked.
+        async function completeDeliveryFromDetail(deliveryId) {
+            const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+            if (!stop || !stop.photo_url || !scannedDeliveries[deliveryId]) {
+                alert('Scan stregkode og tilføj billede før levering udføres');
+                return;
+            }
+
+            await markDeliveredOnly(deliveryId);
         }
 
         // Stores the selected stop ID and opens the device camera/file picker.
@@ -418,6 +521,7 @@
 
             const formData = new FormData();
             formData.append('photo', file);
+            formData.append('status', 'FOTO');
 
             try {
                 const res = await fetch(`/api/deliveries/${currentStopId}/photo`, {
@@ -425,7 +529,8 @@
                     body: formData
                 });
                 if(res.ok) {
-                    loadStops(activeRoute.route_id);
+                    await loadStops(activeRoute.route_id);
+                    showDeliveryDetail(currentStopId);
                 } else {
                     alert('Fejl ved upload af billede');
                 }
@@ -443,7 +548,8 @@
                     body: JSON.stringify({ status: 'LEVERET' })
                 });
                 if(res.ok) {
-                    loadStops(activeRoute.route_id);
+                    await loadStops(activeRoute.route_id);
+                    showStopsList();
                 } else {
                     alert('Fejl ved opdatering');
                 }
@@ -461,7 +567,8 @@
                     body: JSON.stringify({ status: 'VENTER' })
                 });
                 if (res.ok) {
-                    loadStops(activeRoute.route_id);
+                    await loadStops(activeRoute.route_id);
+                    showStopsList();
                 } else {
                     alert('Fejl ved nulstilling af levering');
                 }

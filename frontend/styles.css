@@ -32,6 +32,7 @@
         .btn-purple { background-color: #6f42c1; }
         .btn-green { background-color: var(--success); }
         .btn-reset { background-color: #6c757d; }
+        .btn-detail { background-color: #075e73; }
         .stop-brand { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #0b6075; color: #07566d; }
         .bft-logo { font-size: 1.45rem; font-weight: 900; letter-spacing: 2px; line-height: 1; }
         .bft-subtitle { display: block; margin-top: 3px; font-size: 0.55rem; letter-spacing: 0.8px; font-weight: 700; }
@@ -49,6 +50,15 @@
         .stop-metric span { display: block; margin-top: 3px; font-size: 1.08rem; }
         .stop-content { margin: 12px 0; color: #07566d; }
         .stop-content-value { margin-top: 6px; font-size: 1rem; }
+        .detail-actions { display: grid; gap: 12px; margin: 18px 0; }
+        .detail-action-row { display: flex; align-items: center; justify-content: space-between; min-height: 58px; padding: 0 18px; border: none; border-radius: 8px; background: #075e73; color: #fff; font-size: 1rem; cursor: pointer; }
+        .detail-action-row .circle { width: 30px; height: 30px; border: 2px solid #15bfe3; border-radius: 50%; }
+        .detail-action-row .circle.checked { display: flex; align-items: center; justify-content: center; background: #15bfe3; color: #fff; }
+        .detail-action-row .circle.checked::after { content: "✓"; font-weight: 800; }
+        .detail-footer { display: grid; grid-template-columns: 56px 1fr; gap: 14px; align-items: center; margin-top: 20px; }
+        .btn-back { min-height: 54px; margin-top: 0; background: #14b8d6; font-size: 1.6rem; }
+        .btn-complete { min-height: 54px; margin-top: 0; background: #14b8d6; }
+        .btn-complete:disabled { background: #adb5bd; cursor: not-allowed; }
         .route-active { border: 2px solid var(--success); background: #f0fff4; box-shadow: 0 3px 8px rgba(40,167,69,0.18); }
         .route-active-label { display: inline-block; margin-bottom: 8px; padding: 4px 8px; border-radius: 4px; color: #155724; background: #d4edda; font-size: 12px; font-weight: bold; text-transform: uppercase; }
         .badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; background: #e9ecef; }
