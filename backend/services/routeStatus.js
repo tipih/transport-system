@@ -9,8 +9,9 @@
  */
 const pool = require('../db');
 
-async function getEffectiveRouteStatus(routeId, storedStatus) {
-    const result = await pool.query(
+// Calculates route status using the supplied database executor.
+async function getEffectiveRouteStatus(routeId, storedStatus, db = pool) {
+    const result = await db.query(
         `SELECT
             COUNT(*) FILTER (
                 WHERE UPPER(status) = 'LEVERET'

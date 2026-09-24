@@ -9,19 +9,19 @@
 - [x] Add a database migration for existing installations.
 - [x] Add `GET /api/deliveries/:deliveryId/packages` to load the package checklist.
 - [x] Add `POST /api/deliveries/:deliveryId/packages/scan` to validate and complete one package scan.
-- [ ] Verify the package belongs to the active route and selected delivery.
-- [ ] Reject already delivered packages without changing database state.
-- [ ] Mark the parent delivery as `LEVERET` only when all its packages are delivered.
-- [ ] Recalculate the parent route status after the delivery status changes.
-- [ ] Make package scans transactional so a failed validation cannot partially update data.
+- [x] Verify the package belongs to the active route and selected delivery.
+- [x] Reject already delivered packages without changing database state.
+- [x] Mark the parent delivery as `LEVERET` only when all its packages are delivered.
+- [x] Recalculate the parent route status after the delivery status changes.
+- [x] Make package scans transactional so a failed validation cannot partially update data.
 
 ## Driver interface
 
 - [x] Use the browser `BarcodeDetector` API where supported.
-- [ ] Add a ZXing-based fallback for browsers without `BarcodeDetector`.
+- [x] Add a ZXing-based fallback for browsers without `BarcodeDetector`.
 - [ ] Display every package with a clear `VENTER` or `LEVERET` state.
-- [ ] Tick off a package immediately after a successful scan.
-- [ ] Show a clear error when a package belongs to another delivery or route.
+- [x] Tick off a package immediately after a successful scan.
+- [x] Show a clear error when a package belongs to another delivery or route.
 - [x] Add a manual barcode fallback for devices where camera scanning is unavailable.
 - [x] Replace the temporary `Scan stregkode` checkmark with backend package validation.
 - [x] Keep scan view open for multiple package scans and close it when all packages are scanned.

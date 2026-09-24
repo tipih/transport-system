@@ -229,8 +229,9 @@ router.get(
     }
 );
 
-async function selectPackagesForDelivery(deliveryId) {
-    const result = await pool.query(
+// Loads package state through the provided database executor.
+async function selectPackagesForDelivery(deliveryId, db = pool) {
+    const result = await db.query(
         `SELECT
             package_id,
             delivery_id,
@@ -275,11 +276,15 @@ router.get(
     }
 );
 
+// Validates and records one package scan atomically with delivery status updates.
 router.post(
     '/api/deliveries/:deliveryId/packages/scan',
     async (req, res) => {
         const deliveryId = parsePositiveInteger(
             req.params.deliveryId
+        );
+        const routeId = parsePositiveInteger(
+            req.body.route_id
         );
         const barcode = String(
             req.body.barcode || ''
@@ -292,6 +297,14 @@ router.post(
             });
         }
 
+        if (!routeId) {
+            return res.status(400).json({
+                valid: false,
+                reason: 'INVALID_ROUTE',
+                error: 'Ugyldigt tur-ID'
+            });
+        }
+
         if (!barcode) {
             return res.status(400).json({
                 valid: false,
@@ -299,18 +312,66 @@ router.post(
             });
         }
 
+        const client = await pool.connect();
+
         try {
-            const packageResult = await pool.query(
+            await client.query('BEGIN');
+
+            const deliveryResult = await client.query(
+                `SELECT
+                    d.delivery_id,
+                    d.route_id,
+                    d.status AS delivery_status,
+                    r.status AS route_status
+                 FROM deliveries d
+                 JOIN routes r ON r.route_id = d.route_id
+                 WHERE d.delivery_id = $1
+                 FOR UPDATE OF d, r`,
+                [deliveryId]
+            );
+
+            if (deliveryResult.rowCount === 0) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({
+                    valid: false,
+                    reason: 'UNKNOWN_DELIVERY',
+                    message: 'Leveringen blev ikke fundet'
+                });
+            }
+
+            const delivery = deliveryResult.rows[0];
+
+            if (Number(delivery.route_id) !== Number(routeId)) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    valid: false,
+                    reason: 'WRONG_ROUTE',
+                    message: 'Leveringen hører til en anden tur'
+                });
+            }
+
+            if (String(delivery.delivery_status).toUpperCase() === 'LEVERET') {
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    valid: false,
+                    reason: 'DELIVERY_ALREADY_DELIVERED',
+                    message: 'Leveringen er allerede markeret som leveret'
+                });
+            }
+
+            const packageResult = await client.query(
                 `SELECT
                     package_id,
                     delivery_id,
                     status
                  FROM delivery_packages
-                 WHERE barcode = $1`,
+                 WHERE barcode = $1
+                 FOR UPDATE`,
                 [barcode]
             );
 
             if (packageResult.rowCount === 0) {
+                await client.query('ROLLBACK');
                 return res.status(404).json({
                     valid: false,
                     reason: 'UNKNOWN_PACKAGE',
@@ -321,6 +382,7 @@ router.post(
             const packageRow = packageResult.rows[0];
 
             if (Number(packageRow.delivery_id) !== Number(deliveryId)) {
+                await client.query('ROLLBACK');
                 return res.status(409).json({
                     valid: false,
                     reason: 'WRONG_DELIVERY',
@@ -328,34 +390,77 @@ router.post(
                 });
             }
 
-            if (String(packageRow.status).toUpperCase() !== 'SCANNED') {
-                await pool.query(
-                    `UPDATE delivery_packages
-                     SET
-                        status = 'SCANNED',
-                        scanned_at = NOW()
-                     WHERE package_id = $1`,
-                    [packageRow.package_id]
-                );
+            if (String(packageRow.status).toUpperCase() === 'SCANNED') {
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    valid: false,
+                    reason: 'DUPLICATE_PACKAGE',
+                    message: 'Pakken er allerede scannet'
+                });
             }
 
-            const packages = await selectPackagesForDelivery(deliveryId);
+            await client.query(
+                `UPDATE delivery_packages
+                 SET
+                    status = 'SCANNED',
+                    scanned_at = NOW()
+                 WHERE package_id = $1`,
+                [packageRow.package_id]
+            );
+
+            const packages = await selectPackagesForDelivery(deliveryId, client);
             const allScanned = packages.every(
                 item => String(item.status).toUpperCase() === 'SCANNED'
             );
 
+            let deliveryStatus = delivery.delivery_status;
+            let routeStatus = delivery.route_status;
+
+            if (allScanned && packages.length > 0) {
+                const deliveryUpdate = await client.query(
+                    `UPDATE deliveries
+                     SET status = 'LEVERET'
+                     WHERE delivery_id = $1
+                       AND UPPER(status) <> 'LEVERET'
+                     RETURNING status`,
+                    [deliveryId]
+                );
+                deliveryStatus = deliveryUpdate.rows[0]
+                    ? deliveryUpdate.rows[0].status
+                    : 'LEVERET';
+                routeStatus = await getEffectiveRouteStatus(
+                    routeId,
+                    delivery.route_status,
+                    client
+                );
+
+                await client.query(
+                    `UPDATE routes
+                     SET status = $1
+                     WHERE route_id = $2`,
+                    [routeStatus, routeId]
+                );
+            }
+
+            await client.query('COMMIT');
+
             return res.status(200).json({
                 valid: true,
                 all_scanned: allScanned,
-                packages
+                packages,
+                delivery_status: deliveryStatus,
+                route_status: routeStatus
             });
         } catch (err) {
+            await client.query('ROLLBACK');
             console.error('Fejl ved pakkescanning:', err);
             return res.status(500).json({
                 valid: false,
                 error: 'Kunne ikke validere pakke',
                 details: err.message
             });
+        } finally {
+            client.release();
         }
     }
 );

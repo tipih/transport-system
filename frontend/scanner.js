@@ -92,7 +92,10 @@ async function scanPackage(deliveryId, scannedBarcode = null) {
         const res = await fetch(`/api/deliveries/${deliveryId}/packages/scan`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ barcode })
+            body: JSON.stringify({
+                barcode,
+                route_id: activeRoute ? activeRoute.route_id : null
+            })
         });
         const data = await res.json();
 
