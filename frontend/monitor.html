@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<!--
+    Internal operations monitor.
+
+    The page requires the monitor token configured for the backend and displays
+    only infrastructure and database health metrics.
+-->
+<html lang="da">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Systemovervågning</title>
+    <link rel="stylesheet" href="monitor.css?v=monitor-1">
+</head>
+<body>
+    <main class="monitor-page">
+        <header class="monitor-header">
+            <div>
+                <p class="eyebrow">Transport system</p>
+                <h1>Systemovervågning</h1>
+            </div>
+            <span id="monitorState" class="state state-unknown">Ikke forbundet</span>
+        </header>
+
+        <section id="accessPanel" class="access-panel">
+            <label for="monitorToken">Monitor-token</label>
+            <div class="access-row">
+                <input id="monitorToken" type="password" autocomplete="off" placeholder="Indtast monitor-token">
+                <button id="connectButton" type="button">Forbind</button>
+            </div>
+            <p id="accessMessage" class="message"></p>
+        </section>
+
+        <section id="metricsPanel" class="metrics-grid hidden" aria-live="polite">
+            <article class="metric-card">
+                <span class="metric-label">CPU</span>
+                <strong id="cpuValue">-</strong>
+                <span id="cpuDetail" class="metric-detail">-</span>
+            </article>
+            <article class="metric-card">
+                <span class="metric-label">RAM</span>
+                <strong id="memoryValue">-</strong>
+                <span id="memoryDetail" class="metric-detail">-</span>
+            </article>
+            <article class="metric-card">
+                <span class="metric-label">Diskplads</span>
+                <strong id="diskValue">-</strong>
+                <span id="diskDetail" class="metric-detail">-</span>
+            </article>
+            <article class="metric-card">
+                <span class="metric-label">Database</span>
+                <strong id="databaseValue">-</strong>
+                <span id="databaseDetail" class="metric-detail">-</span>
+            </article>
+        </section>
+
+        <footer id="updatedAt" class="updated-at"></footer>
+    </main>
+    <script src="monitor.js?v=monitor-1"></script>
+</body>
+</html>

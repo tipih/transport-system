@@ -39,6 +39,7 @@ services:
       DB_NAME: transport_test_db
       DB_PORT: "5432"
       PORT: "3000"
+      MONITOR_TOKEN: "${MONITOR_TOKEN:-change-me-monitor-token}"
 
       DRIVER_1_PIN: "1234"
       DRIVER_2_PIN: "2345"

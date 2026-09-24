@@ -105,10 +105,62 @@ The frontend remains a single-page application, but its responsibilities are sep
 - `frontend/location.js`: browser geolocation and periodic location reporting.
 - `frontend/scanner.js`: barcode loading, manual checks, camera scanning, and package validation workflow.
 - `frontend/track.html`, `frontend/track.css`, and `frontend/track.js`: the token-only customer tracking page.
+- `frontend/monitor.html`, `frontend/monitor.css`, and `frontend/monitor.js`: the token-protected operations monitor.
 - `frontend/nginx.conf`: HTTP redirect, HTTPS/TLS configuration, static file serving, API proxying, and upload proxying.
 - `frontend/Dockerfile`: packages the frontend files into an Nginx image.
 
 The app is intentionally kept as vanilla HTML, CSS, and JavaScript. This avoids a build-toolchain dependency while the number of views is still small.
+
+## System monitoring
+
+The internal monitor is available at `/monitor.html`. It reports backend CPU and
+RAM usage, free space on the upload volume, PostgreSQL database size, active
+database connections, and backend process uptime. The dashboard refreshes every
+10 seconds.
+
+Set a private monitor token before starting the services:
+
+```bash
+export MONITOR_TOKEN='use-a-long-random-value-here'
+docker compose up -d --build
+```
+
+Open `https://localhost/monitor.html` and enter the same token. The development
+Compose default is `change-me-monitor-token`; replace it before production. The
+metrics endpoint rejects requests without the `X-Monitor-Token` header.
+
+### Gradual load test
+
+The repository includes a conservative read-only ramp test for checking how the
+backend behaves as request load increases. It starts at 1 request per second and
+adds 1 request per second every 30 seconds, up to 10 requests per second:
+
+```bash
+docker run --rm --network host \
+  -v "$PWD":/workspace \
+  -w /workspace \
+  node:20-alpine \
+  node scripts/ramp-load-test.js
+```
+
+Use a different read-only endpoint or ramp settings when needed:
+
+```bash
+docker run --rm --network host \
+  -v "$PWD":/workspace \
+  -w /workspace \
+  node:20-alpine \
+  node scripts/ramp-load-test.js \
+  --url http://localhost:3000/api/health \
+  --start-rps 1 \
+  --step-rps 2 \
+  --stage-seconds 30 \
+  --max-rps 20 \
+  --duration 300
+```
+
+Run this from a trusted machine and only against endpoints that are safe to call
+repeatedly. The script uses `GET` requests only and does not test delivery writes.
 
 ## Customer tracking
 

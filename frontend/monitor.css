@@ -1,0 +1,171 @@
+/* Internal operations monitor styles. */
+
+:root {
+    --monitor-background: #eef3f5;
+    --monitor-surface: #ffffff;
+    --monitor-ink: #102a43;
+    --monitor-muted: #64748b;
+    --monitor-accent: #075e73;
+    --monitor-good: #16803c;
+    --monitor-warning: #b45309;
+    --monitor-border: #d7e1e6;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    color: var(--monitor-ink);
+    background: var(--monitor-background);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.monitor-page {
+    width: min(960px, calc(100% - 32px));
+    margin: 0 auto;
+    padding: 32px 0 48px;
+}
+
+.monitor-header,
+.access-panel,
+.metric-card {
+    background: var(--monitor-surface);
+    border: 1px solid var(--monitor-border);
+    border-radius: 8px;
+}
+
+.monitor-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 24px;
+}
+
+.eyebrow {
+    margin: 0 0 6px;
+    color: var(--monitor-accent);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+h1 {
+    margin: 0;
+    font-size: clamp(1.6rem, 4vw, 2.2rem);
+}
+
+.state {
+    padding: 8px 12px;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 700;
+}
+
+.state-unknown { color: var(--monitor-muted); background: #f1f5f9; }
+.state-good { color: var(--monitor-good); background: #dcfce7; }
+.state-error { color: #b91c1c; background: #fee2e2; }
+
+.access-panel {
+    margin-top: 16px;
+    padding: 18px 20px;
+}
+
+.access-panel label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 700;
+}
+
+.access-row {
+    display: flex;
+    gap: 10px;
+}
+
+.access-row input {
+    min-width: 0;
+    flex: 1;
+    padding: 11px 12px;
+    border: 1px solid var(--monitor-border);
+    border-radius: 6px;
+    font-size: 1rem;
+}
+
+.access-row button {
+    padding: 0 18px;
+    border: 0;
+    border-radius: 6px;
+    color: #ffffff;
+    background: var(--monitor-accent);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.message {
+    min-height: 1.25em;
+    margin: 8px 0 0;
+    color: #b91c1c;
+}
+
+.metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-top: 16px;
+}
+
+.metric-card {
+    min-height: 140px;
+    padding: 20px;
+}
+
+.metric-label,
+.metric-detail {
+    display: block;
+}
+
+.metric-label {
+    color: var(--monitor-muted);
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.metric-card strong {
+    display: block;
+    margin: 18px 0 6px;
+    color: var(--monitor-accent);
+    font-size: 2rem;
+}
+
+.metric-detail,
+.updated-at {
+    color: var(--monitor-muted);
+    font-size: 0.85rem;
+}
+
+.updated-at {
+    margin-top: 16px;
+    text-align: right;
+}
+
+.hidden {
+    display: none;
+}
+
+@media (max-width: 720px) {
+    .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 480px) {
+    .monitor-page { width: min(100% - 20px, 960px); padding-top: 10px; }
+    .monitor-header { align-items: flex-start; flex-direction: column; }
+    .access-row { flex-direction: column; }
+    .access-row button { min-height: 44px; }
+    .metrics-grid { gap: 10px; }
+    .metric-card { padding: 14px; }
+    .metric-card strong { font-size: 1.5rem; }
+}

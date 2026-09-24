@@ -9,6 +9,9 @@ COPY scanner.js /usr/share/nginx/html/scanner.js
 COPY track.html /usr/share/nginx/html/track.html
 COPY track.css /usr/share/nginx/html/track.css
 COPY track.js /usr/share/nginx/html/track.js
+COPY monitor.html /usr/share/nginx/html/monitor.html
+COPY monitor.css /usr/share/nginx/html/monitor.css
+COPY monitor.js /usr/share/nginx/html/monitor.js
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 80
