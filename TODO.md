@@ -27,6 +27,17 @@
 - [x] Keep scan view open for multiple package scans and close it when all packages are scanned.
 - [x] Allow local manual package checks when the browser is offline.
 
+## Future background location tracking
+
+- [ ] Keep the current browser-based location tracking as the initial solution.
+- [ ] Evaluate packaging the driver frontend as a Capacitor or equivalent native mobile app.
+- [ ] Add a maintained native background-location service that can report positions while Google Maps is open or the phone is locked.
+- [ ] Configure Android and iOS background location permissions, foreground-service behavior, and battery-management settings.
+- [ ] Queue location updates while offline and retry them when connectivity returns.
+- [ ] Secure location updates with authenticated driver sessions instead of trusting a client-supplied `driver_id`.
+- [ ] Define location consent, retention, privacy-policy, and customer-visibility requirements.
+- [ ] Prepare signed Android and iOS builds and decide between public app stores, private distribution, or managed company deployment.
+
 ## Delivery details
 
 - [ ] Define how delivery photos, comments, events, and signatures are retained and protected.
