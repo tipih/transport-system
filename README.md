@@ -8,23 +8,33 @@ The project consists of three Docker services:
 
 - **database**: PostgreSQL 16 database.
 - **backend**: Node.js and Express API on port `3000`.
-- **frontend**: Nginx serving the single-page driver application on HTTP/HTTPS.
+- **frontend**: Nginx serving the single-page driver application and acting as the public HTTPS gateway.
 
 Request flow:
 
 ```text
 Driver browser
     |
-    | HTTPS
+  | HTTP :80 or HTTPS :443
     v
-Nginx frontend :443
-    |-- static files: index.html, styles.css, app.js
-    |-- /api/* ------> Express backend :3000
-    |-- /uploads/* --> Express upload directory
+Nginx frontend container
+  |-- HTTP :80 ------> redirect to HTTPS
+  |-- HTTPS :443 ----> serve frontend and proxy requests
+  |                     |-- static files: HTML, CSS, and JavaScript
+  |                     |-- /api/* ------> Express backend :3000
+  |                     |-- /uploads/* --> Express upload directory
     |
     v
 PostgreSQL database
 ```
+
+Nginx is the only public web entry point for the frontend deployment. It terminates
+TLS using the mounted certificate, serves the static single-page application, and
+redirects unknown frontend paths to `index.html` for client-side view handling. It
+also reverse-proxies API and upload requests to the backend while forwarding the
+original host, client IP, and HTTPS protocol headers. The frontend container is
+built from `nginx:alpine`; it does not run application logic or connect directly to
+PostgreSQL.
 
 ## Requirements
 
@@ -90,7 +100,10 @@ The frontend remains a single-page application, but its responsibilities are sep
 
 - `frontend/index.html`: application markup and the login, route, and stop containers.
 - `frontend/styles.css`: layout, responsive styling, route cards, stop cards, buttons, and BFT-style branding.
-- `frontend/app.js`: login, route loading, stop rendering, geolocation, navigation, customer calls, SMS logging, photo uploads, and delivery status changes.
+- `frontend/app.js`: application bootstrap, authentication, route loading, delivery rendering, navigation, customer calls, SMS logging, photo uploads, and delivery status changes.
+- `frontend/state.js`: shared browser session and scanner state.
+- `frontend/location.js`: browser geolocation and periodic location reporting.
+- `frontend/scanner.js`: barcode loading, manual checks, camera scanning, and package validation workflow.
 - `frontend/nginx.conf`: HTTP redirect, HTTPS/TLS configuration, static file serving, API proxying, and upload proxying.
 - `frontend/Dockerfile`: packages the frontend files into an Nginx image.
 
