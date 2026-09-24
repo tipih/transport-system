@@ -8,9 +8,6 @@ services:
       POSTGRES_PASSWORD: "${DB_PASSWORD:-transport_password}"
       POSTGRES_DB: transport_test_db
 
-    ports:
-      - "5432:5432"
-
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -46,7 +43,7 @@ services:
       DRIVER_3_PIN: "${DRIVER_3_PIN:-3456}"
 
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
 
     volumes:
       - uploads:/app/uploads
