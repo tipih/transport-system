@@ -703,6 +703,17 @@
 
 //#region Events, comments, and signatures
 
+    // Defines the only event choices available to the driver.
+    const DELIVERY_EVENT_OPTIONS = [
+        'Leveret',
+        'Varer afhentet',
+        'Ingen hjemme',
+        'Fejl i adresse',
+        'Sat u/kvittering',
+        'Modt. Nægtet'
+    ];
+        let eventSavePromise = null;
+
         // Opens the event view for a delivery and loads existing backend events.
         async function showDeliveryEvents(deliveryId) {
             const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
@@ -729,17 +740,24 @@
             }
         }
 
-        // Renders backend events and a textarea for adding a new event.
+        // Renders the fixed event choices and marks the most recent choice.
         function renderDeliveryEvents(stop, events) {
             const deliveryId = stop.delivery_id || stop.id;
-            const eventItems = events.length
-                ? events.map(event => {
-                    const createdAt = new Date(event.created_at).toLocaleString('da-DK');
-                    return `<div class="event-item">${event.event_text}<span class="event-time">${createdAt}</span></div>`;
-                }).join('')
-                : '<p>Ingen begivenheder endnu.</p>';
+            const selectedEvent = events[0] ? events[0].event_text : '';
+            const eventChoices = DELIVERY_EVENT_OPTIONS.map(eventText => `
+                <label class="event-choice">
+                    <span>${eventText}</span>
+                    <input
+                        type="radio"
+                        name="delivery-event-${deliveryId}"
+                        value="${eventText}"
+                        ${selectedEvent === eventText ? 'checked' : ''}
+                    >
+                </label>
+            `).join('');
 
-            document.getElementById('deliveryEventContainer').innerHTML = `
+            const container = document.getElementById('deliveryEventContainer');
+            container.innerHTML = `
                 <div class="card">
                     <div class="stop-brand">
                         <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
@@ -747,46 +765,68 @@
                     </div>
                     <h3>Begivenhed</h3>
                     <p style="margin-top: 6px; color: #07566d;">${stop.customer_name}</p>
-                    <div class="event-list">${eventItems}</div>
-                    <label class="stop-section-label" for="eventText-${deliveryId}">Ny begivenhed</label>
-                    <textarea class="event-input" id="eventText-${deliveryId}" placeholder="Skriv ny begivenhed for dette stop"></textarea>
-                    <div class="event-footer">
+                    <div class="event-choice-list">${eventChoices}</div>
+                    <div class="event-footer event-footer-single">
                         <button class="btn btn-back" onclick="closeDeliveryEvents(${deliveryId})">‹</button>
-                        <button class="btn btn-complete" onclick="closeDeliveryEvents(${deliveryId})">Gem og luk</button>
                     </div>
                 </div>
             `;
+
+            // Binds the fixed choices after rendering so every selection reaches the save flow.
+            container
+                .querySelectorAll(`input[name="delivery-event-${deliveryId}"]`)
+                .forEach(input => {
+                    input.addEventListener('change', function() {
+                        saveDeliveryEvent(deliveryId, input.value);
+                    });
+                });
         }
 
-        // Saves a new event if text was entered, then returns to the detail view.
-        async function closeDeliveryEvents(deliveryId) {
-            const textarea = document.getElementById(`eventText-${deliveryId}`);
-            const eventText = textarea ? textarea.value.trim() : '';
+        // Saves a selected fixed event without opening a free-text editor.
+        function saveDeliveryEvent(deliveryId, eventText) {
+            if (eventSavePromise) return eventSavePromise;
 
-            if (eventText) {
-                try {
-                    const res = await fetch(`/api/deliveries/${deliveryId}/events`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            driver_id: currentDriver ? currentDriver.driver_id : null,
-                            event_text: eventText
-                        })
-                    });
-                    const data = await res.json();
+            document
+                .querySelectorAll(`input[name="delivery-event-${deliveryId}"]`)
+                .forEach(input => {
+                    input.disabled = true;
+                });
 
-                    if (!res.ok) {
-                        throw new Error(data.error || 'Kunne ikke gemme begivenhed');
-                    }
-                } catch (err) {
-                    console.error(err);
-                    alert(err.message || 'Fejl ved gemning af begivenhed');
-                    return;
+            eventSavePromise = (async function() {
+                const res = await fetch(`/api/deliveries/${deliveryId}/events`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        driver_id: currentDriver ? currentDriver.driver_id : null,
+                        event_text: eventText
+                    })
+                });
+                const data = await res.json();
+
+                if (!res.ok) {
+                    throw new Error(data.error || 'Kunne ikke gemme begivenhed');
                 }
-            }
 
-            if (activeRoute) {
-                await loadStops(activeRoute.route_id);
+                if (activeRoute) {
+                    await loadStops(activeRoute.route_id);
+                }
+
+                showDeliveryActions(deliveryId);
+            })().catch(function(err) {
+                console.error(err);
+                alert(err.message || 'Fejl ved gemning af begivenhed');
+            }).finally(function() {
+                eventSavePromise = null;
+            });
+
+            return eventSavePromise;
+        }
+
+        // Returns from the fixed event choices to the delivery action list.
+        async function closeDeliveryEvents(deliveryId) {
+            if (eventSavePromise) {
+                await eventSavePromise;
+                return;
             }
 
             showDeliveryActions(deliveryId);

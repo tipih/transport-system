@@ -15,6 +15,15 @@ const { removeUploadedFile, upload } = require('../utils/uploads');
 
 const router = express.Router();
 
+const deliveryEventOptions = [
+    'Leveret',
+    'Varer afhentet',
+    'Ingen hjemme',
+    'Fejl i adresse',
+    'Sat u/kvittering',
+    'Modt. Nægtet'
+];
+
 const customerNames = [
     'Maja Nielsen',
     'Jonas Kristensen',
@@ -529,6 +538,12 @@ router.post(
         if (!eventText) {
             return res.status(400).json({
                 error: 'Begivenhedstekst skal udfyldes'
+            });
+        }
+
+        if (!deliveryEventOptions.includes(eventText)) {
+            return res.status(400).json({
+                error: 'Ugyldig begivenhed'
             });
         }
 
