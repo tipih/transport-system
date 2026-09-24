@@ -9,6 +9,9 @@
 // Restores the logged-in driver from the browser session.
 let currentDriver = JSON.parse(localStorage.getItem('currentDriver')) || null;
 
+// Restores the server-issued session token for the current browser session.
+let sessionToken = localStorage.getItem('sessionToken') || null;
+
 // Restores the selected route from the browser session.
 let activeRoute = JSON.parse(localStorage.getItem('activeRoute')) || null;
 

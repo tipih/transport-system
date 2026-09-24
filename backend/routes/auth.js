@@ -7,6 +7,7 @@
  */
 const express = require('express');
 const driverAccounts = require('../config/driverAccounts');
+const { createSession, destroySession } = require('../services/sessions');
 const { parsePositiveInteger } = require('../utils/ids');
 
 const router = express.Router();
@@ -38,13 +39,36 @@ router.post('/api/auth/login', (req, res) => {
         });
     }
 
+    const sessionToken = createSession(account);
+    res.setHeader(
+        'Set-Cookie',
+        `driver_session=${encodeURIComponent(sessionToken)}; ` +
+        'HttpOnly; Secure; SameSite=Lax; Max-Age=28800; Path=/'
+    );
+
     return res.status(200).json({
         success: true,
+        session_token: sessionToken,
         driver: {
             driver_id: account.driver_id,
             name: account.name
         }
     });
+});
+
+// Invalidates the current driver session during logout.
+router.post('/api/auth/logout', (req, res) => {
+    const { readSessionToken } = require('../middleware/driverSession');
+    const token = readSessionToken(req);
+
+    if (token) destroySession(token);
+
+    res.setHeader(
+        'Set-Cookie',
+        'driver_session=; HttpOnly; Secure; SameSite=Lax; Max-Age=0; Path=/'
+    );
+
+    return res.status(204).send();
 });
 
 module.exports = router;

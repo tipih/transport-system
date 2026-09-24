@@ -70,6 +70,18 @@ CREATE TABLE IF NOT EXISTS delivery_tracking_tokens (
 CREATE INDEX IF NOT EXISTS delivery_tracking_tokens_hash_idx
     ON delivery_tracking_tokens (token_hash);
 
+CREATE TABLE IF NOT EXISTS delivery_audit_log (
+    audit_id BIGSERIAL PRIMARY KEY,
+    delivery_id INT REFERENCES deliveries(delivery_id) ON DELETE SET NULL,
+    driver_id INT REFERENCES drivers(driver_id) ON DELETE SET NULL,
+    action VARCHAR(80) NOT NULL,
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS delivery_audit_log_delivery_idx
+    ON delivery_audit_log (delivery_id, created_at DESC);
+
 INSERT INTO drivers (driver_id, name, pin) VALUES 
 (1, 'Lars Jensen', '1234'),
 (2, 'Mette Hansen', '1234'),

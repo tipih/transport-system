@@ -7,11 +7,19 @@
  * completions. Route status is recalculated after delivery state changes.
  */
 const express = require('express');
+const path = require('path');
 const pool = require('../db');
+const { requireDriverSession } = require('../middleware/driverSession');
 const { getEffectiveRouteStatus } = require('../services/routeStatus');
+const { logDeliveryAction } = require('../services/auditLog');
 const { revokeTrackingToken } = require('../services/trackingToken');
 const { parsePositiveInteger } = require('../utils/ids');
-const { removeUploadedFile, upload } = require('../utils/uploads');
+const {
+    removeUploadedFile,
+    upload,
+    uploadDir,
+    validateUploadedImage
+} = require('../utils/uploads');
 
 const router = express.Router();
 
@@ -67,8 +75,14 @@ function selectStopsForRoute(routeId) {
             contents,
             estimated_arrival,
             status,
-            photo_url,
-            signature_url,
+            CASE
+                WHEN photo_url IS NULL THEN NULL
+                ELSE '/api/deliveries/' || delivery_id || '/photo'
+            END AS photo_url,
+            CASE
+                WHEN signature_url IS NULL THEN NULL
+                ELSE '/api/deliveries/' || delivery_id || '/signature'
+            END AS signature_url,
             (
                 SELECT COUNT(*)
                 FROM delivery_events
@@ -96,6 +110,89 @@ function selectStopsForRoute(routeId) {
         [routeId]
     );
 }
+
+// Streams one delivery media file only to its assigned driver.
+async function sendProtectedDeliveryMedia(req, res, columnName) {
+    const deliveryId = parsePositiveInteger(req.params.deliveryId);
+
+    if (!deliveryId) {
+        return res.status(400).json({
+            error: 'Ugyldigt leverings-ID'
+        });
+    }
+
+    const result = await pool.query(
+        `SELECT
+            d.${columnName} AS media_path,
+            r.driver_id
+         FROM deliveries d
+         JOIN routes r ON r.route_id = d.route_id
+         WHERE d.delivery_id = $1`,
+        [deliveryId]
+    );
+
+    if (result.rowCount === 0) {
+        return res.status(404).json({
+            error: 'Leveringen blev ikke fundet'
+        });
+    }
+
+    const media = result.rows[0];
+    if (Number(media.driver_id) !== Number(req.driverId)) {
+        return res.status(403).json({
+            error: 'Du har ikke adgang til denne fil'
+        });
+    }
+
+    if (!media.media_path) {
+        return res.status(404).json({
+            error: 'Filen blev ikke fundet'
+        });
+    }
+
+    await logDeliveryAction(
+        deliveryId,
+        req.driverId,
+        columnName === 'photo_url' ? 'MEDIA_VIEWED_PHOTO' : 'MEDIA_VIEWED_SIGNATURE'
+    );
+
+    return res.sendFile(
+        path.basename(media.media_path),
+        { root: uploadDir }
+    );
+}
+
+// Sends a delivery photo to the assigned driver after session authorization.
+router.get(
+    '/api/deliveries/:deliveryId/photo',
+    requireDriverSession,
+    async (req, res) => {
+        try {
+            return await sendProtectedDeliveryMedia(req, res, 'photo_url');
+        } catch (err) {
+            console.error('Fejl ved hentning af leveringsfoto:', err);
+            return res.status(500).json({
+                error: 'Kunne ikke hente leveringsfoto'
+            });
+        }
+    }
+);
+
+// Sends a delivery signature to the assigned driver after session authorization.
+router.get(
+    '/api/deliveries/:deliveryId/signature',
+    requireDriverSession,
+    async (req, res) => {
+        try {
+            return await sendProtectedDeliveryMedia(req, res, 'signature_url');
+        } catch (err) {
+            console.error('Fejl ved hentning af underskrift:', err);
+            return res.status(500).json({
+                error: 'Kunne ikke hente underskrift'
+            });
+        }
+    }
+);
 
 async function createDemoStops(routeId) {
     const client = await pool.connect();
@@ -289,6 +386,7 @@ router.get(
 // Validates and records one package scan atomically with delivery status updates.
 router.post(
     '/api/deliveries/:deliveryId/packages/scan',
+    requireDriverSession,
     async (req, res) => {
         const deliveryId = parsePositiveInteger(
             req.params.deliveryId
@@ -296,6 +394,7 @@ router.post(
         const routeId = parsePositiveInteger(
             req.body.route_id
         );
+        const scanDriverId = req.driverId;
         const barcode = String(
             req.body.barcode || ''
         ).trim();
@@ -453,6 +552,14 @@ router.post(
 
                 await revokeTrackingToken(deliveryId, client);
             }
+
+            await logDeliveryAction(
+                deliveryId,
+                scanDriverId,
+                'PACKAGE_SCANNED',
+                { package_id: packageRow.package_id, barcode },
+                client
+            );
 
             await client.query('COMMIT');
 
@@ -709,6 +816,7 @@ router.post(
 
 router.post(
     '/api/deliveries/:deliveryId/signature',
+    requireDriverSession,
     upload.single('signature'),
     async (req, res) => {
         const deliveryId = parsePositiveInteger(
@@ -726,6 +834,15 @@ router.post(
         if (!req.file) {
             return res.status(400).json({
                 error: 'Underskrift mangler'
+            });
+        }
+
+        try {
+            await validateUploadedImage(req.file);
+        } catch (err) {
+            removeUploadedFile(req.file);
+            return res.status(400).json({
+                error: err.message
             });
         }
 
@@ -756,6 +873,13 @@ router.post(
                     error: 'Leveringen blev ikke fundet'
                 });
             }
+
+            await logDeliveryAction(
+                deliveryId,
+                req.driverId,
+                'SIGNATURE_UPLOADED',
+                { filename: req.file.filename }
+            );
 
             return res.status(200).json({
                 success: true,
@@ -833,6 +957,7 @@ router.post(
 
 router.post(
     '/api/deliveries/:deliveryId/photo',
+    requireDriverSession,
     upload.single('photo'),
     async (req, res) => {
         const deliveryId = parsePositiveInteger(
@@ -856,6 +981,21 @@ router.post(
             return res.status(400).json({
                 error: 'Ugyldig leveringsstatus'
             });
+        }
+
+        if (req.file) {
+            try {
+                await validateUploadedImage(req.file);
+            } catch (err) {
+                removeUploadedFile(req.file);
+                return res.status(400).json({
+                    error: err.message
+                });
+            }
+        }
+
+        if (requestedStatus === 'VENTER' && req.file) {
+            removeUploadedFile(req.file);
         }
 
         const photoPath = ['LEVERET', 'FOTO'].includes(requestedStatus) && req.file
@@ -973,6 +1113,13 @@ router.post(
             if (['LEVERET', 'ANNULLERET'].includes(requestedStatus)) {
                 await revokeTrackingToken(deliveryId);
             }
+
+            await logDeliveryAction(
+                deliveryId,
+                req.driverId,
+                'DELIVERY_STATUS_CHANGED',
+                { status: requestedStatus, photo_uploaded: Boolean(photoPath) }
+            );
 
             return res.status(200).json({
                 success: true,

@@ -42,15 +42,15 @@
 
 - [ ] Define how delivery photos, comments, events, and signatures are retained and protected.
 - [ ] Decide whether a delivery can be completed manually when package scanning is required.
-- [ ] Add an audit log for package scans, resets, and delivery completion changes.
+- [x] Add an audit log for package scans, resets, and delivery completion changes.
 
 ## Quality and operations
 
 - [ ] Add backend tests for valid, invalid, duplicate, wrong-route, and wrong-delivery scans.
 - [ ] Add frontend tests for scanner success, scanner failure, and partial delivery states.
-- [ ] Add a database backup and migration procedure for production.
-- [ ] Move development credentials and database passwords from `docker-compose.yml` to environment files or secrets.
-- [ ] Protect uploaded delivery images from public access.
+- [x] Add a database backup and migration procedure for production.
+- [x] Move development credentials and database passwords from `docker-compose.yml` to environment files or secrets.
+- [x] Protect uploaded delivery images from public access.
 - [ ] Add CI checks for JavaScript syntax, backend tests, and Docker builds.
 
 ## Completed

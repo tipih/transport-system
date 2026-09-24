@@ -18,7 +18,6 @@ const locationRoutes = require('./routes/locations');
 const monitorRoutes = require('./routes/monitor');
 const routeRoutes = require('./routes/routes');
 const trackingRoutes = require('./routes/tracking');
-const { uploadDir } = require('./utils/uploads');
 
 const app = express();
 const port = Number(process.env.PORT || 3000);
@@ -30,8 +29,6 @@ app.use(express.urlencoded({
     extended: true,
     limit: '1mb'
 }));
-app.use('/uploads', express.static(uploadDir));
-
 app.use(healthRoutes);
 app.use(authRoutes);
 app.use(locationRoutes);

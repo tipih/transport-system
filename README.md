@@ -65,6 +65,30 @@ The application is available at:
 
 HTTP redirects to HTTPS when Nginx is configured with TLS certificates.
 
+## Quick terminal commands
+
+Each command below is a single line and can be run from the repository root:
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs -f backend
+curl http://localhost:3000/api/health
+docker compose exec frontend nginx -t
+bash scripts/backup.sh ./backups
+docker compose exec database psql -U transport_user -d transport_test_db -c "SELECT audit_id,delivery_id,driver_id,action,created_at FROM delivery_audit_log ORDER BY created_at DESC LIMIT 50;"
+docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/001_delivery_tracking_tokens.sql
+docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/002_delivery_audit_log.sql
+docker ps -q --filter ancestor=node:20-alpine | xargs -r docker stop
+docker compose down
+```
+
+Run the gradual read-only load test as one command:
+
+```bash
+docker run --rm --network host -v "$PWD":/workspace -w /workspace node:20-alpine node scripts/ramp-load-test.js --url http://localhost:3000/api/health --start-rps 0.2 --step-rps 0.2 --stage-seconds 30 --max-rps 1 --duration 180
+```
+
 ## Stop the application
 
 ```bash
@@ -111,6 +135,14 @@ The frontend remains a single-page application, but its responsibilities are sep
 
 The app is intentionally kept as vanilla HTML, CSS, and JavaScript. This avoids a build-toolchain dependency while the number of views is still small.
 
+The backend now issues a server session at login. Delivery photos and signatures
+are served through session-protected API endpoints; direct `/uploads/` access is
+disabled.
+
+Sensitive delivery actions are written to the internal `delivery_audit_log` table,
+including package scans, delivery status changes, uploads, and protected media
+views. The audit log has no public API endpoint.
+
 ## System monitoring
 
 The internal monitor is available at `/monitor.html`. It reports backend CPU and
@@ -121,13 +153,16 @@ database connections, and backend process uptime. The dashboard refreshes every
 Set a private monitor token before starting the services:
 
 ```bash
-export MONITOR_TOKEN='use-a-long-random-value-here'
+cp .env.example .env
+# Edit .env and replace the example values.
 docker compose up -d --build
 ```
 
 Open `https://localhost/monitor.html` and enter the same token. The development
-Compose default is `change-me-monitor-token`; replace it before production. The
-metrics endpoint rejects requests without the `X-Monitor-Token` header.
+Compose default is `change-me-monitor-token`; replace it before production.
+Database passwords, driver PINs, and the monitor token are read from `.env`,
+which is ignored by Git. The metrics endpoint rejects requests without the
+`X-Monitor-Token` header.
 
 ### Gradual load test
 
@@ -162,6 +197,18 @@ docker run --rm --network host \
 Run this from a trusted machine and only against endpoints that are safe to call
 repeatedly. The script uses `GET` requests only and does not test delivery writes.
 
+### Backups
+
+Create a compressed PostgreSQL backup and a compressed upload-volume backup:
+
+```bash
+bash scripts/backup.sh ./backups
+```
+
+The script creates two archives and a SHA-256 checksum file. Keep the `backups/`
+directory outside Git and copy it to separate storage. Test restoration regularly;
+a backup that has never been restored is not yet verified.
+
 ## Customer tracking
 
 The driver can use **Kopiér tracking-link** from a delivery detail view. The backend
@@ -191,6 +238,7 @@ The backend is split into small CommonJS modules:
 - `backend/db.js`: PostgreSQL connection pool.
 - `backend/config/driverAccounts.js`: development driver account configuration.
 - `backend/routes/auth.js`: driver login endpoint.
+- `backend/middleware/driverSession.js`: validates server-issued driver sessions.
 - `backend/routes/health.js`: healthcheck endpoint.
 - `backend/routes/locations.js`: driver location endpoints.
 - `backend/routes/routes.js`: route listing endpoints.
@@ -235,7 +283,14 @@ Request JSON:
 }
 ```
 
-Returns the authenticated driver's ID and name.
+Returns the authenticated driver's ID, name, and a server-issued session token.
+The frontend stores the token locally for the current driver session. Existing
+browser sessions without a token must log in again.
+
+`POST /api/auth/logout`
+
+Invalidates the current session token sent in the `Authorization: Bearer <token>`
+header. Upload authorization will use this session in the next security step.
 
 ### Locations
 
@@ -348,6 +403,16 @@ Comments belong to the selected delivery through `delivery_id`, so each stop has
 
 Stores or replaces the signature image for one delivery stop. Send `multipart/form-data` using the field `signature`. The frontend draws the signature on a canvas, converts it to PNG, and uploads it through this endpoint.
 
+`GET /api/deliveries/:deliveryId/photo`
+
+Returns the delivery photo only to the driver assigned to the delivery and only
+with a valid server session.
+
+`GET /api/deliveries/:deliveryId/signature`
+
+Returns the delivery signature only to the assigned driver with a valid server
+session.
+
 ### Delivery packages and scanning
 
 `GET /api/deliveries/:deliveryId/packages`
@@ -454,6 +519,18 @@ Stores one row per physical package attached to a delivery stop:
 
 `init.sql` creates the tables and demo data for a fresh database volume.
 
+### `delivery_audit_log`
+
+Stores internal delivery actions with delivery ID, driver ID, action name,
+metadata, and timestamp. Existing installations can apply the audit migration:
+
+```bash
+docker compose exec -T database psql \
+  -U transport_user \
+  -d transport_test_db \
+  < backend/migrations/002_delivery_audit_log.sql
+```
+
 ### Existing database migrations
 
 `init.sql` is only executed automatically when PostgreSQL initializes an empty data directory. For an existing database, apply schema changes manually, for example:
@@ -473,7 +550,8 @@ Delivery photos are stored in the backend upload directory and exposed through `
 
 The backend accepts JPEG, PNG, WebP, HEIC, and HEIF images up to 20 MB. Nginx is configured with the same `client_max_body_size 20M` limit.
 
-Currently, uploaded images are publicly reachable if their URL is known. Add access control before using sensitive customer images in production.
+Uploaded images are stored in the persistent `uploads` volume and are not served
+through a public URL. Access requires the assigned driver's server session.
 
 ## TLS and Nginx
 

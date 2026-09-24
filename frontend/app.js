@@ -31,9 +31,13 @@
 
         // Restores a saved driver session or displays the login view on startup.
         window.onload = () => {
-            if (currentDriver) {
+            if (currentDriver && sessionToken) {
                 showApp();
             } else {
+                currentDriver = null;
+                sessionToken = null;
+                localStorage.removeItem('currentDriver');
+                localStorage.removeItem('sessionToken');
                 showLogin();
             }
         };
@@ -104,12 +108,14 @@
                 }
 
                 currentDriver = data.driver;
+                sessionToken = data.session_token;
                 activeRoute = null;
 
                 localStorage.setItem(
                     'currentDriver',
                     JSON.stringify(currentDriver)
                 );
+                localStorage.setItem('sessionToken', sessionToken);
 
                 localStorage.removeItem('activeRoute');
 
@@ -120,9 +126,11 @@
                 console.error('Loginfejl:', err);
 
                 currentDriver = null;
+                sessionToken = null;
                 activeRoute = null;
 
                 localStorage.removeItem('currentDriver');
+                localStorage.removeItem('sessionToken');
                 localStorage.removeItem('activeRoute');
 
                 pinInput.value = '';
@@ -150,8 +158,15 @@
         // Stops tracking, clears the saved session, and reloads the page to log out.
         function logoutDriver() {
             stopLocationUpdates();
+            if (sessionToken) {
+                fetch('/api/auth/logout', {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${sessionToken}` }
+                }).catch(() => {});
+            }
             localStorage.clear();
             currentDriver = null;
+            sessionToken = null;
             activeRoute = null;
             window.location.reload();
         }
@@ -524,7 +539,8 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         barcode,
-                        route_id: activeRoute ? activeRoute.route_id : null
+                        route_id: activeRoute ? activeRoute.route_id : null,
+                        driver_id: currentDriver ? currentDriver.driver_id : null
                     })
                 });
                 const data = await res.json();

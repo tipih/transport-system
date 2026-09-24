@@ -94,7 +94,8 @@ async function scanPackage(deliveryId, scannedBarcode = null) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 barcode,
-                route_id: activeRoute ? activeRoute.route_id : null
+                route_id: activeRoute ? activeRoute.route_id : null,
+                driver_id: currentDriver ? currentDriver.driver_id : null
             })
         });
         const data = await res.json();
