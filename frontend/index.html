@@ -111,6 +111,10 @@
                 <div id="deliveryDetailContainer">Henter levering...</div>
             </div>
 
+            <div id="deliveryActionsView" class="hidden">
+                <div id="deliveryActionsContainer">Henter muligheder...</div>
+            </div>
+
             <div id="deliveryEventView" class="hidden">
                 <div id="deliveryEventContainer">Henter begivenheder...</div>
             </div>
@@ -131,6 +135,7 @@
 
     <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden">
 
-    <script src="app.js?v=package-scan-1" defer></script>
+    <script src="https://unpkg.com/@zxing/browser@latest/umd/zxing-browser.min.js"></script>
+    <script src="app.js?v=ui-actions-page-1" defer></script>
 </body>
 </html>

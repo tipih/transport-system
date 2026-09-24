@@ -17,12 +17,12 @@
 
 ## Driver interface
 
-- [ ] Use the browser `BarcodeDetector` API where supported.
+- [x] Use the browser `BarcodeDetector` API where supported.
 - [ ] Add a ZXing-based fallback for browsers without `BarcodeDetector`.
 - [ ] Display every package with a clear `VENTER` or `LEVERET` state.
 - [ ] Tick off a package immediately after a successful scan.
 - [ ] Show a clear error when a package belongs to another delivery or route.
-- [ ] Add a manual barcode fallback for devices where camera scanning is unavailable.
+- [x] Add a manual barcode fallback for devices where camera scanning is unavailable.
 - [x] Replace the temporary `Scan stregkode` checkmark with backend package validation.
 - [x] Keep scan view open for multiple package scans and close it when all packages are scanned.
 - [x] Allow local manual package checks when the browser is offline.

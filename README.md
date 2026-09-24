@@ -279,7 +279,7 @@ Request JSON:
 }
 ```
 
-The frontend keeps the scan view open for multiple scans and closes it automatically when all packages for the stop are scanned. When the browser is offline, the UI allows temporary manual package checks locally.
+The frontend can scan with the phone camera through the browser `BarcodeDetector` API. Manual barcode entry stays available as a fallback for unsupported browsers. The scan view stays open for multiple scans and closes automatically when all packages for the stop are scanned. When the browser is offline, the UI allows temporary manual package checks locally.
 
 ### Delivery completion and reset
 
