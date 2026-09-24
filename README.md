@@ -104,10 +104,32 @@ The frontend remains a single-page application, but its responsibilities are sep
 - `frontend/state.js`: shared browser session and scanner state.
 - `frontend/location.js`: browser geolocation and periodic location reporting.
 - `frontend/scanner.js`: barcode loading, manual checks, camera scanning, and package validation workflow.
+- `frontend/track.html`, `frontend/track.css`, and `frontend/track.js`: the token-only customer tracking page.
 - `frontend/nginx.conf`: HTTP redirect, HTTPS/TLS configuration, static file serving, API proxying, and upload proxying.
 - `frontend/Dockerfile`: packages the frontend files into an Nginx image.
 
 The app is intentionally kept as vanilla HTML, CSS, and JavaScript. This avoids a build-toolchain dependency while the number of views is still small.
+
+## Customer tracking
+
+The driver can use **Kopiér tracking-link** from a delivery detail view. The backend
+creates a cryptographically random bearer token and returns a link to `track.html`.
+The customer page requires no login and requests only the latest coordinates for
+that token. It does not receive the driver's name, customer details, address, route
+data, or delivery contents.
+
+Tracking links are rejected after a delivery is completed or canceled. Issuing a
+new link rotates the previous token. The public page polls approximately every 30
+seconds and shows a generic status while no location has been received yet.
+
+For existing installations, apply the tracking-token migration once:
+
+```bash
+docker compose exec -T database psql \
+  -U transport_user \
+  -d transport_test_db \
+  < backend/migrations/001_delivery_tracking_tokens.sql
+```
 
 ## Backend structure
 

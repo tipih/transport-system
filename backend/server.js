@@ -16,6 +16,7 @@ const deliveryRoutes = require('./routes/deliveries');
 const healthRoutes = require('./routes/health');
 const locationRoutes = require('./routes/locations');
 const routeRoutes = require('./routes/routes');
+const trackingRoutes = require('./routes/tracking');
 const { uploadDir } = require('./utils/uploads');
 
 const app = express();
@@ -35,6 +36,7 @@ app.use(authRoutes);
 app.use(locationRoutes);
 app.use(deliveryRoutes);
 app.use(routeRoutes);
+app.use(trackingRoutes);
 
 app.use((err, req, res, next) => {
     if (err instanceof multer.MulterError) {

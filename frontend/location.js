@@ -28,7 +28,7 @@ function requestCurrentPosition() {
         navigator.geolocation.getCurrentPosition(resolve, reject, {
             enableHighAccuracy: true,
             timeout: 20000,
-            maximumAge: 60000
+            maximumAge: 0
         });
     });
 }

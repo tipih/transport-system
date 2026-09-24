@@ -1,0 +1,57 @@
+/* Customer tracking page styles. */
+
+:root {
+    --tracking-ink: #0f172a;
+    --tracking-muted: #64748b;
+    --tracking-panel: #ffffff;
+    --tracking-background: #eef3f5;
+    --tracking-accent: #075e73;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    color: var(--tracking-ink);
+    background: var(--tracking-background);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.tracking-page {
+    min-height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr;
+}
+
+.tracking-panel {
+    padding: 20px 22px;
+    background: var(--tracking-panel);
+    border-bottom: 1px solid #d7e1e6;
+}
+
+.tracking-panel h1 {
+    margin: 0;
+    color: var(--tracking-accent);
+    font-size: 1.35rem;
+}
+
+.tracking-panel p {
+    margin: 8px 0 0;
+    color: var(--tracking-muted);
+}
+
+.tracking-map {
+    min-height: 420px;
+}
+
+@media (max-width: 600px) {
+    .tracking-panel {
+        padding: 16px;
+    }
+
+    .tracking-map {
+        min-height: calc(100vh - 104px);
+    }
+}

@@ -405,6 +405,7 @@
                         </div>
                     </div>
                     <div class="delivery-note">Må stilles foran dør i gadeplan</div>
+                    <button class="btn btn-detail" onclick="createTrackingLink(${deliveryId})">Kopiér tracking-link</button>
                     <div class="stop-metrics">
                         <div class="stop-metric"><strong>Kolli</strong><span>${stop.packages_count || '-'}</span></div>
                         <div class="stop-metric"><strong>Vægt</strong><span>${stop.weight_kg || '-'} kg</span></div>
@@ -1036,6 +1037,31 @@
                 '_blank',
                 'noopener,noreferrer'
             );
+        }
+
+        // Creates a customer link for the delivery and copies it to the clipboard.
+        async function createTrackingLink(deliveryId) {
+            if (!currentDriver) return;
+
+            try {
+                const response = await fetch(`/api/deliveries/${deliveryId}/tracking-token`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ driver_id: currentDriver.driver_id })
+                });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || 'Tracking-link kunne ikke oprettes');
+                }
+
+                const trackingUrl = `${window.location.origin}${data.tracking_path}`;
+                await navigator.clipboard.writeText(trackingUrl);
+                alert('Tracking-link kopieret');
+            } catch (error) {
+                console.error('Tracking-link fejl:', error);
+                alert(error.message || 'Tracking-link kunne ikke oprettes');
+            }
         }
 
         // Logs an SMS attempt until a real SMS provider is connected.

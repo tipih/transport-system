@@ -9,6 +9,7 @@
 const express = require('express');
 const pool = require('../db');
 const { getEffectiveRouteStatus } = require('../services/routeStatus');
+const { revokeTrackingToken } = require('../services/trackingToken');
 const { parsePositiveInteger } = require('../utils/ids');
 const { removeUploadedFile, upload } = require('../utils/uploads');
 
@@ -440,6 +441,8 @@ router.post(
                      WHERE route_id = $2`,
                     [routeStatus, routeId]
                 );
+
+                await revokeTrackingToken(deliveryId, client);
             }
 
             await client.query('COMMIT');
@@ -832,7 +835,7 @@ router.post(
             });
         }
 
-        if (!['LEVERET', 'VENTER', 'FOTO'].includes(requestedStatus)) {
+        if (!['LEVERET', 'VENTER', 'FOTO', 'ANNULLERET'].includes(requestedStatus)) {
             removeUploadedFile(req.file);
 
             return res.status(400).json({
@@ -951,6 +954,10 @@ router.post(
                  WHERE route_id = $2`,
                 [routeStatus, delivery.route_id]
             );
+
+            if (['LEVERET', 'ANNULLERET'].includes(requestedStatus)) {
+                await revokeTrackingToken(deliveryId);
+            }
 
             return res.status(200).json({
                 success: true,

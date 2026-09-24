@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!--
+    Customer tracking page.
+
+    This page accepts only a bearer token and displays the driver's latest
+    location. It does not load the driver application or expose delivery data.
+-->
+<html lang="da">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Følg levering</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="track.css?v=customer-tracking-1">
+</head>
+<body>
+    <main class="tracking-page">
+        <section class="tracking-panel" aria-live="polite">
+            <h1>Følg levering</h1>
+            <p id="trackingStatus">Kontrollerer tracking-link...</p>
+        </section>
+        <div id="trackingMap" class="tracking-map" aria-label="Kort med seneste chaufførposition"></div>
+    </main>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="track.js?v=customer-tracking-1"></script>
+</body>
+</html>
