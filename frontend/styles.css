@@ -1,3 +1,18 @@
+    /*
+     * Transport driver interface styles.
+     *
+     * Section map:
+     * 1. Foundation and design tokens
+     * 2. Application shell and header
+     * 3. Shared cards, buttons, and branding
+     * 4. Delivery detail and stop views
+     * 5. Events, signatures, and package scanning
+     * 6. Route status, media, links, and utility states
+     * 7. Login form
+     */
+
+    /* #region Foundation and design tokens */
+
         :root {
             --primary: #0056b3;
             --header-bg: #1e293b;
@@ -10,6 +25,10 @@
         }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
         body { background-color: var(--bg); color: var(--text); padding-bottom: 30px; }
+
+    /* #endregion Foundation and design tokens */
+
+    /* #region Application shell and header */
 
         header.sticky-header {
             position: fixed; top: 0; left: 0; right: 0; height: var(--header-height);
@@ -24,6 +43,10 @@
         .active-route-badge { font-size: 0.9rem; color: #93c5fd; font-weight: 600; }
         .btn-change-route { background: rgba(255,255,255,0.2); color: white; border: none; padding: 4px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
         .btn-logout { background-color: #dc3545; color: white; border: none; padding: 4px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+
+    /* #endregion Application shell and header */
+
+    /* #region Shared cards, buttons, and branding */
 
         main.content { margin-top: calc(var(--header-height) + 16px); padding: 0 16px; max-width: 600px; margin-left: auto; margin-right: auto; }
         .card { background: var(--card-bg); border-radius: 10px; padding: 16px; margin-bottom: 12px; border: 1px solid var(--border); box-shadow: 0 2px 4px rgba(0,0,0,0.02); }
@@ -41,6 +64,11 @@
         .stop-action { min-height: 48px; margin-top: 0; padding: 8px 4px; font-size: 13px; background: #075e73; }
         .stop-action.navigation { background: #ed4b20; }
         .stop-action:disabled { background: #adb5bd; cursor: not-allowed; }
+
+    /* #endregion Shared cards, buttons, and branding */
+
+    /* #region Delivery detail and stop views */
+
         .order-heading { margin-top: 10px; text-align: center; font-weight: 700; color: #07566d; }
         .stop-summary-row { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 10px 0; border-top: 1px solid #0b6075; border-bottom: 1px solid #0b6075; color: #07566d; }
         .stop-summary-row .circle { width: 22px; height: 22px; border: 2px solid #15bfe3; border-radius: 50%; }
@@ -70,6 +98,11 @@
         .btn-back { min-height: 54px; margin-top: 0; background: #14b8d6; font-size: 1.6rem; }
         .btn-complete { min-height: 54px; margin-top: 0; background: #14b8d6; }
         .btn-complete:disabled { background: #adb5bd; cursor: not-allowed; }
+
+    /* #endregion Delivery detail and stop views */
+
+    /* #region Events, signatures, and package scanning */
+
         .event-list { display: grid; gap: 10px; margin: 14px 0; }
         .event-item { padding: 10px; border-left: 4px solid #075e73; background: #f8fafc; color: #07566d; }
         .event-time { display: block; margin-top: 5px; color: #64748b; font-size: 0.78rem; }
@@ -88,6 +121,11 @@
         .scan-message { min-height: 22px; margin-top: 8px; font-weight: 700; }
         .scan-message.error { color: #dc3545; }
         .scan-message.success { color: #28a745; }
+
+    /* #endregion Events, signatures, and package scanning */
+
+    /* #region Route status, media, links, and utility states */
+
         .route-active { border: 2px solid var(--success); background: #f0fff4; box-shadow: 0 3px 8px rgba(40,167,69,0.18); }
         .route-active-label { display: inline-block; margin-bottom: 8px; padding: 4px 8px; border-radius: 4px; color: #155724; background: #d4edda; font-size: 12px; font-weight: bold; text-transform: uppercase; }
         .badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; background: #e9ecef; }
@@ -97,7 +135,13 @@
         .address-link:hover, .address-link:focus { color: #003d80; }
         .hidden { display: none !important; }
 
+    /* #endregion Route status, media, links, and utility states */
+
+    /* #region Login form */
+
         #loginView { max-width: 400px; margin: 80px auto; padding: 20px; background: white; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
         .form-group { margin-bottom: 15px; }
         .form-group label { display: block; margin-bottom: 5px; font-weight: bold; }
         .form-group select, .form-group input { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 1rem; }
+
+    /* #endregion Login form */
