@@ -1,8 +1,22 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 CREATE TABLE IF NOT EXISTS drivers (
     driver_id SERIAL PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,
-    pin VARCHAR(10) NOT NULL
+    first_name VARCHAR(100) NOT NULL,
+    last_name VARCHAR(100) NOT NULL,
+    address VARCHAR(255),
+    postal_code VARCHAR(10),
+    city VARCHAR(100),
+    phone VARCHAR(30),
+    email VARCHAR(150),
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS drivers_email_idx
+    ON drivers (email)
+    WHERE email IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS routes (
     route_id SERIAL PRIMARY KEY,
@@ -82,10 +96,10 @@ CREATE TABLE IF NOT EXISTS delivery_audit_log (
 CREATE INDEX IF NOT EXISTS delivery_audit_log_delivery_idx
     ON delivery_audit_log (delivery_id, created_at DESC);
 
-INSERT INTO drivers (driver_id, name, pin) VALUES 
-(1, 'Lars Jensen', '1234'),
-(2, 'Mette Hansen', '1234'),
-(3, 'Anders Nielsen', '1234')
+INSERT INTO drivers (driver_id, first_name, last_name, address, postal_code, city, phone, email, password_hash) VALUES
+(1, 'Lars', 'Jensen', 'Industrivej 1', '4000', 'Roskilde', '+45 20 11 22 01', 'lars.jensen@example.com', crypt('1234', gen_salt('bf'))),
+(2, 'Mette', 'Hansen', 'Industrivej 2', '4000', 'Roskilde', '+45 20 11 22 02', 'mette.hansen@example.com', crypt('2345', gen_salt('bf'))),
+(3, 'Anders', 'Nielsen', 'Industrivej 3', '4000', 'Roskilde', '+45 20 11 22 03', 'anders.nielsen@example.com', crypt('3456', gen_salt('bf')))
 ON CONFLICT (driver_id) DO NOTHING;
 
 -- Opret 10 ture pr. chauffør, alle sat til CURRENT_DATE med 30 stop hver

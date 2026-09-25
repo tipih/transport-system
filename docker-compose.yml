@@ -38,10 +38,6 @@ services:
       PORT: "3000"
       MONITOR_TOKEN: "${MONITOR_TOKEN:-change-me-monitor-token}"
 
-      DRIVER_1_PIN: "${DRIVER_1_PIN:-1234}"
-      DRIVER_2_PIN: "${DRIVER_2_PIN:-2345}"
-      DRIVER_3_PIN: "${DRIVER_3_PIN:-3456}"
-
     ports:
       - "127.0.0.1:3000:3000"
 

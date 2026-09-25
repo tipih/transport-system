@@ -79,6 +79,7 @@ bash scripts/backup.sh ./backups
 docker compose exec database psql -U transport_user -d transport_test_db -c "SELECT audit_id,delivery_id,driver_id,action,created_at FROM delivery_audit_log ORDER BY created_at DESC LIMIT 50;"
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/001_delivery_tracking_tokens.sql
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/002_delivery_audit_log.sql
+docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/003_driver_profile.sql
 docker ps -q --filter ancestor=node:20-alpine | xargs -r docker stop
 docker compose down
 ```
@@ -236,8 +237,7 @@ The backend is split into small CommonJS modules:
 
 - `backend/server.js`: Express bootstrap, middleware, route registration, error handling, and graceful shutdown.
 - `backend/db.js`: PostgreSQL connection pool.
-- `backend/config/driverAccounts.js`: development driver account configuration.
-- `backend/routes/auth.js`: driver login endpoint.
+- `backend/routes/auth.js`: driver login endpoint, validates PIN against the bcrypt `password_hash` stored in the `drivers` table.
 - `backend/middleware/driverSession.js`: validates server-issued driver sessions.
 - `backend/routes/health.js`: healthcheck endpoint.
 - `backend/routes/locations.js`: driver location endpoints.
@@ -463,7 +463,24 @@ The main tables are:
 
 ### `drivers`
 
-Stores driver IDs, names, and PINs.
+Stores driver profile and security data:
+
+- `first_name`, `last_name`
+- `address`, `postal_code`, `city`
+- `phone`, `email`
+- `password_hash` (bcrypt hash of the driver's PIN, generated with pgcrypto's `crypt()`/`gen_salt('bf')`)
+- `created_at`, `updated_at`
+
+Existing installations can apply the profile migration, which backfills
+`first_name`/`last_name` from the old `name` column and `password_hash` from
+the old plaintext `pin` column before dropping both:
+
+```bash
+docker compose exec -T database psql \
+  -U transport_user \
+  -d transport_test_db \
+  < backend/migrations/003_driver_profile.sql
+```
 
 ### `routes`
 
