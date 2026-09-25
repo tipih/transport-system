@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Transport System — Architecture &amp; Security Briefing</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'DejaVu Sans', Arial, sans-serif;
+    color: #0f172a;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  h1, h2, h3 { color: #07566d; margin-bottom: 6px; }
+  h1 { font-size: 24px; margin-top: 0; }
+  h2 {
+    font-size: 17px;
+    border-bottom: 2px solid #075e73;
+    padding-bottom: 4px;
+    margin-top: 26px;
+    page-break-after: avoid;
+  }
+  h3 { font-size: 13.5px; margin-top: 14px; page-break-after: avoid; }
+  .cover {
+    text-align: center;
+    padding-top: 80px;
+    page-break-after: always;
+  }
+  .cover .eyebrow {
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: #64748b;
+    font-size: 12px;
+    font-weight: bold;
+  }
+  .cover h1 { font-size: 30px; margin-top: 10px; }
+  .cover .subtitle { font-size: 15px; color: #334155; margin-top: 6px; }
+  .cover .meta {
+    margin-top: 60px;
+    display: inline-block;
+    text-align: left;
+    border-top: 1px solid #cbd5e1;
+    padding-top: 14px;
+    font-size: 12px;
+    color: #475569;
+  }
+  .meta div { margin-bottom: 4px; }
+  p { margin: 6px 0; }
+  .note {
+    background: #eef6f8;
+    border-left: 4px solid #075e73;
+    padding: 10px 14px;
+    margin: 12px 0;
+    font-size: 12px;
+  }
+  .warn {
+    background: #fff7ed;
+    border-left: 4px solid #c2410c;
+    padding: 10px 14px;
+    margin: 12px 0;
+    font-size: 12px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 10px 0 16px;
+    font-size: 11.5px;
+  }
+  th, td {
+    border: 1px solid #d7e1e6;
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { background: #075e73; color: #fff; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  ul, ol { margin: 6px 0 10px 22px; padding: 0; }
+  li { margin-bottom: 4px; }
+  code {
+    background: #eef2f6;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 11px;
+  }
+  .diagram {
+    border: 1px solid #d7e1e6;
+    border-radius: 8px;
+    padding: 16px;
+    background: #f8fafc;
+    margin: 12px 0 18px;
+  }
+  .row { display: flex; gap: 10px; align-items: stretch; justify-content: center; flex-wrap: wrap; }
+  .col { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  .box {
+    border: 2px solid #075e73;
+    border-radius: 8px;
+    padding: 10px 14px;
+    background: #fff;
+    text-align: center;
+    min-width: 150px;
+  }
+  .box.accent { border-color: #ed4b20; }
+  .box.public { border-color: #16803c; }
+  .box.unknown {
+    border: 2px dashed #b45309;
+    background: #fffdf5;
+  }
+  .box .title { font-weight: bold; font-size: 12.5px; color: #07566d; }
+  .box.accent .title { color: #ed4b20; }
+  .box.unknown .title { color: #b45309; }
+  .box .sub { font-size: 10.5px; color: #475569; margin-top: 3px; }
+  .arrow-down { text-align: center; font-size: 20px; color: #075e73; margin: -2px 0; }
+  .arrow-right { font-size: 20px; color: #075e73; align-self: center; }
+  .legend { font-size: 10.5px; color: #64748b; margin-top: 8px; }
+  .badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: bold;
+    padding: 2px 7px;
+    border-radius: 10px;
+    color: #fff;
+    background: #075e73;
+    margin-right: 4px;
+  }
+  .badge.risk { background: #c2410c; }
+  .badge.ok { background: #16803c; }
+  .checklist li::marker { content: "☐  "; }
+  .section-break { page-break-before: always; }
+  footer.pagefoot {
+    margin-top: 30px;
+    font-size: 10px;
+    color: #94a3b8;
+    border-top: 1px solid #e2e8f0;
+    padding-top: 6px;
+  }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="eyebrow">Internal Briefing</div>
+  <h1>Transport Delivery System</h1>
+  <div class="subtitle">Architecture &amp; Security Overview — Prepared for owner meeting</div>
+  <div class="meta">
+    <div><strong>Scope today:</strong> Current test-environment architecture, security controls, and open questions for integrating with the production backend.</div>
+    <div><strong>Known production model:</strong> This repository will provide the <strong>frontend only</strong>. A separate web server, API, and SQL server already exist in production and are not yet documented to us.</div>
+    <div><strong>Prepared:</strong> 2026-09-25</div>
+  </div>
+</div>
+
+<h2>1. Purpose of this document</h2>
+<p>
+This briefing summarizes the architecture of the current test system (database, backend API,
+and frontend, all owned by this project) and the security controls that were added to it.
+It also lists the open questions that need answers from the production backend owner, since
+in the real deployment this repository will supply only the <strong>frontend</strong> — the
+web server, API, and SQL server already exist and their security model is not yet known here.
+</p>
+
+<div class="note">
+<strong>Key point for today's meeting:</strong> everything under "Current test architecture"
+below describes our own sandbox, where we control and secured the backend ourselves. In the
+real rollout, the trust boundary shifts: the frontend will talk to <em>someone else's</em> API
+and database. The questions in Section 5 are designed to confirm that the same protections
+exist on that side.
+</div>
+
+<h2>2. Current test architecture (this repository)</h2>
+<div class="diagram">
+  <div class="col">
+    <div class="box public">
+      <div class="title">Driver's Phone / Customer Browser</div>
+      <div class="sub">Driver app, customer tracking link, internal monitor</div>
+    </div>
+    <div class="arrow-down">↓ HTTPS (TLS)</div>
+    <div class="box accent">
+      <div class="title">Nginx (frontend container)</div>
+      <div class="sub">Public gateway · TLS termination · static files · reverse proxy</div>
+    </div>
+    <div class="arrow-down">↓ internal Docker network only</div>
+    <div class="box">
+      <div class="title">Node.js / Express API (backend container)</div>
+      <div class="sub">Sessions · validation · business rules · audit log</div>
+    </div>
+    <div class="arrow-down">↓ internal Docker network only</div>
+    <div class="box">
+      <div class="title">PostgreSQL (database container)</div>
+      <div class="sub">Drivers, routes, deliveries, packages, locations, audit log</div>
+    </div>
+  </div>
+  <p class="legend">Solid border = fully controlled and secured by us today. Only Nginx (ports 80/443) is reachable from outside the server.</p>
+</div>
+
+<h3>Component roles</h3>
+<table>
+  <tr><th>Component</th><th>Role</th><th>Reachable from</th></tr>
+  <tr>
+    <td><strong>Nginx</strong></td>
+    <td>Public entry point. Redirects HTTP→HTTPS, terminates TLS, serves the static driver app,
+        customer tracking page, and monitor page, and reverse-proxies <code>/api/*</code> to the backend.</td>
+    <td>Public internet / LAN, ports 80 and 443 only</td>
+  </tr>
+  <tr>
+    <td><strong>Backend (Node/Express)</strong></td>
+    <td>Owns all business logic: authentication, delivery status, package scanning, location
+        ingestion, customer tracking tokens, audit logging, monitoring metrics.</td>
+    <td>Only from Nginx and <code>localhost</code> on the server itself (port 3000 bound to 127.0.0.1)</td>
+  </tr>
+  <tr>
+    <td><strong>PostgreSQL</strong></td>
+    <td>Stores all persistent data. No direct network exposure.</td>
+    <td>Only from the backend container, over the internal Docker network</td>
+  </tr>
+</table>
+
+<h2>3. Security controls already implemented here</h2>
+
+<h3>Network isolation</h3>
+<ul>
+  <li><span class="badge ok">Closed</span> PostgreSQL port <code>5432</code> is not published to the host or LAN anymore — only reachable inside the Docker network.</li>
+  <li><span class="badge ok">Restricted</span> Backend API port <code>3000</code> is bound to <code>127.0.0.1</code> only, so it cannot be reached directly from the network — all external traffic must go through Nginx/HTTPS.</li>
+  <li><span class="badge ok">TLS everywhere</span> Nginx redirects all HTTP to HTTPS and terminates TLS using a certificate; HTTP is never served in plaintext to end users.</li>
+</ul>
+
+<h3>Authentication &amp; sessions</h3>
+<ul>
+  <li>Driver login issues a random, server-side session token (32 bytes, cryptographically random).</li>
+  <li>The session is also set as an <strong>HttpOnly, Secure, SameSite</strong> cookie, so JavaScript in the browser cannot read or exfiltrate it.</li>
+  <li>Old client sessions without a valid server token are forced back to the login screen.</li>
+  <li>Logout explicitly invalidates the session token server-side.</li>
+</ul>
+
+<h3>Authorization on sensitive data</h3>
+<ul>
+  <li>Delivery photos and signatures are no longer served as public static files. They require a valid
+      driver session <em>and</em> the driver must be the one assigned to that delivery's route.</li>
+  <li>Package scanning validates that the scanned barcode belongs to the <strong>selected delivery and
+      selected route</strong> before accepting it — rejects wrong-route, wrong-delivery, duplicate,
+      and already-delivered scans.</li>
+  <li>Package scan + delivery/route status updates run inside a single database transaction, so a
+      failure cannot leave partially-updated data.</li>
+</ul>
+
+<h3>Customer-facing tracking (no login for customers)</h3>
+<ul>
+  <li>Customers get a dedicated, single-purpose tracking link with a random, unguessable token
+      (SHA-256 hashed at rest — the raw token is never stored).</li>
+  <li>The public tracking endpoint returns <strong>only</strong> the latest GPS coordinates and accuracy —
+      no customer name, address, driver identity, or delivery contents.</li>
+  <li>The token is automatically invalidated once the delivery is delivered, cancelled, or a new link
+      is issued (old links stop working immediately).</li>
+</ul>
+
+<h3>Upload validation</h3>
+<ul>
+  <li>Uploaded photos/signatures are checked against their real file-header signature (JPEG/PNG/WebP/HEIF),
+      not just the browser-supplied MIME type — rejects disguised non-image files.</li>
+  <li>Invalid or unused uploaded files are deleted immediately (no orphaned files after a rejected request).</li>
+  <li>File size is capped (20&nbsp;MB) at both Nginx and the backend.</li>
+</ul>
+
+<h3>Auditing &amp; monitoring</h3>
+<ul>
+  <li>An internal audit log (<code>delivery_audit_log</code>) records who viewed a photo/signature, who
+      scanned a package, and who changed a delivery's status, with a timestamp — not exposed publicly.</li>
+  <li>A token-protected internal monitor page reports CPU, RAM, disk, and database connection health,
+      for operational visibility without exposing it publicly.</li>
+</ul>
+
+<h3>Secrets management</h3>
+<ul>
+  <li>Database password, driver PINs, and the monitor token now come from an <code>.env</code> file
+      that is excluded from Git (<code>.gitignore</code>), instead of being hardcoded in
+      <code>docker-compose.yml</code>.</li>
+</ul>
+
+<div class="warn">
+<strong>Not yet done (acceptable for a test server, not for production):</strong>
+sessions live in backend memory only (lost on restart); some legacy endpoints still trust a
+client-supplied driver ID rather than the session; there are no automated security tests yet.
+</div>
+
+<div class="section-break"></div>
+<h2>4. Production integration model (frontend-only)</h2>
+<p>
+In production, this project is expected to ship <strong>only the frontend</strong>. The real
+web server, API, and SQL server already exist, are operated separately, and their internal
+security posture is <strong>not yet known to us</strong>. The diagram below shows our side
+(known, solid) versus the production backend (unknown today, dashed).
+</p>
+
+<div class="diagram">
+  <div class="col">
+    <div class="box public">
+      <div class="title">Driver / Customer browser</div>
+    </div>
+    <div class="arrow-down">↓ HTTPS</div>
+    <div class="box accent">
+      <div class="title">Frontend (this repository)</div>
+      <div class="sub">Static HTML/CSS/JS served by a web server — no business logic, no direct DB access</div>
+    </div>
+    <div class="arrow-down">↓ HTTPS API calls — auth model TBD</div>
+    <div class="box unknown">
+      <div class="title">Production API server</div>
+      <div class="sub">Owned by the real system — auth, rate limiting, CORS: unknown</div>
+    </div>
+    <div class="arrow-down">↓ TBD</div>
+    <div class="box unknown">
+      <div class="title">Production SQL server</div>
+      <div class="sub">Owned by the real system — access control, backups, encryption: unknown</div>
+    </div>
+  </div>
+  <p class="legend">Solid border = under our control today. Dashed border = exists in production, details to confirm at today's meeting.</p>
+</div>
+
+<h2>5. Questions for the backend/API owner (today's meeting)</h2>
+<p>Use this as a checklist while talking to the owner of the real system.</p>
+
+<h3>API &amp; authentication</h3>
+<ul class="checklist">
+  <li>How does the frontend authenticate to the API — session cookie, JWT/bearer token, API key, mutual TLS?</li>
+  <li>Where are tokens/cookies stored and validated — is there a shared login endpoint we call, or is auth handled elsewhere (SSO)?</li>
+  <li>Is the API reachable only over HTTPS? Is there an internal-only network path we must NOT expose?</li>
+  <li>What is the session/token lifetime, and how does logout / token revocation work?</li>
+  <li>Is there a published API contract (OpenAPI/Swagger) we can align our requests to?</li>
+</ul>
+
+<h3>Authorization &amp; data protection</h3>
+<ul class="checklist">
+  <li>How does the API enforce that a driver can only see their own routes/deliveries?</li>
+  <li>How are delivery photos/signatures protected — public URLs, signed URLs, or authenticated download endpoints?</li>
+  <li>Does customer location tracking exist already, and if so, how is the tracking link scoped/expired?</li>
+  <li>What CORS policy is configured for our frontend's origin(s)?</li>
+</ul>
+
+<h3>Infrastructure &amp; operations</h3>
+<ul class="checklist">
+  <li>Is the SQL server reachable only from the API server, or more broadly?</li>
+  <li>What backup/restore and disaster-recovery process exists for the database?</li>
+  <li>Is there rate limiting / WAF / DDoS protection in front of the API?</li>
+  <li>What logging/audit trail exists on the backend side for sensitive actions?</li>
+  <li>Are there separate dev/test/staging/production environments, and how do we target the right one?</li>
+  <li>Who owns TLS certificate renewal for the production domain?</li>
+  <li>What is the process for reporting an incident or security issue on the backend side?</li>
+</ul>
+
+<h3>Frontend integration specifics</h3>
+<ul class="checklist">
+  <li>What exact base URL(s) should the frontend call in each environment?</li>
+  <li>Are there existing frontend security requirements (CSP headers, allowed script sources, etc.) we must follow?</li>
+  <li>Where should our static frontend be hosted/deployed in production — same server, CDN, separate host?</li>
+</ul>
+
+<h2>6. Recommendations for the frontend, regardless of backend answers</h2>
+<ul>
+  <li>Keep serving the frontend only over HTTPS; never send credentials over plain HTTP.</li>
+  <li>Never store session tokens or API keys in <code>localStorage</code> if the backend can issue
+      an HttpOnly cookie instead — this is what we already do for our own test backend.</li>
+  <li>Keep secrets (API keys, if any) out of the frontend bundle entirely; anything shipped to the
+      browser is public.</li>
+  <li>Confirm the production CORS/CSP policy before assuming any cross-origin call will work.</li>
+  <li>Re-validate the customer tracking flow against the real backend's data-minimization rules
+      before reusing the current design.</li>
+</ul>
+
+<footer class="pagefoot">Transport Delivery System — Architecture &amp; Security Briefing — internal use for owner meeting.</footer>
+
+</body>
+</html>
