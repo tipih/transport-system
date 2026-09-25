@@ -250,7 +250,7 @@ async function manualCheckPackage(deliveryId, packageId) {
 // Completes a delivery from the detail workflow when required steps are checked.
 async function completeDeliveryFromDetail(deliveryId) {
     const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
-    if (!stop || !stop.photo_url || !scannedDeliveries[deliveryId]) {
+    if (!stop || !stop.photo_url || !isBarcodeScanned(stop)) {
         alert('Scan stregkode og tilføj billede før levering udføres');
         return;
     }

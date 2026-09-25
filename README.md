@@ -128,10 +128,15 @@ The frontend remains a single-page application, but its responsibilities are sep
 - `frontend/app.js`: application bootstrap, authentication, route loading, delivery rendering, navigation, customer calls, SMS logging, photo uploads, and delivery status changes.
 - `frontend/state.js`: shared browser session and scanner state.
 - `frontend/location.js`: browser geolocation and periodic location reporting.
-- `frontend/scanner.js`: barcode loading, manual checks, camera scanning, and package validation workflow.
+- `frontend/scanner.js`: barcode loading, manual checks, camera scanning, package validation, and delivery completion (`completeDeliveryFromDetail`).
+
+`index.html` loads `app.js` before `scanner.js` (both `defer`). Because classic
+scripts share one global scope, a function defined in both files would let
+`scanner.js`'s copy silently win. Package scanning and completion logic must
+live only in `scanner.js`; `app.js` must not redefine those function names.
 - `frontend/track.html`, `frontend/track.css`, and `frontend/track.js`: the token-only customer tracking page.
 - `frontend/monitor.html`, `frontend/monitor.css`, and `frontend/monitor.js`: the token-protected operations monitor.
-- `frontend/nginx.conf`: HTTP redirect, HTTPS/TLS configuration, static file serving, API proxying, and upload proxying.
+- `frontend/nginx.conf`: HTTP redirect, HTTPS/TLS configuration, static file serving, API proxying, upload proxying, cache-control (`no-cache, must-revalidate` on all responses so driver devices always get the latest deploy), and an explicit UTF-8 charset for `text/css`/JavaScript responses.
 - `frontend/Dockerfile`: packages the frontend files into an Nginx image.
 
 The app is intentionally kept as vanilla HTML, CSS, and JavaScript. This avoids a build-toolchain dependency while the number of views is still small.
