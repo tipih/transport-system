@@ -144,6 +144,8 @@ const DRIVER_TRANSLATIONS = {
     'Husk at slå Traccar Client fra (Continuous tracking), så din position ikke længere sendes.': ['Kom ihåg att stänga av Traccar Client (Continuous tracking) så att din position inte längre skickas.', 'Pamiętaj, aby wyłączyć Traccar Client (Continuous tracking), aby Twoja lokalizacja nie była już wysyłana.', 'تذكر إيقاف Traccar Client (Continuous tracking) حتى لا يتم إرسال موقعك بعد الآن.'],
     'Kunne ikke logge ind': ['Det gick inte att logga in', 'Nie udało się zalogować', 'تعذر تسجيل الدخول'],
     'Sprogindstillingen kunne ikke gemmes': ['Språkinställningen kunde inte sparas', 'Nie udało się zapisać ustawienia języka', 'تعذر حفظ إعداد اللغة'],
+    'For mange loginforsøg. Prøv igen senere.': ['För många inloggningsförsök. Försök igen senare.', 'Zbyt wiele prób logowania. Spróbuj ponownie później.', 'محاولات تسجيل دخول كثيرة. حاول مرة أخرى لاحقًا.'],
+    'For mange sprogændringer. Prøv igen senere.': ['För många språkändringar. Försök igen senare.', 'Zbyt wiele zmian języka. Spróbuj ponownie później.', 'تغييرات كثيرة على اللغة. حاول مرة أخرى لاحقًا.'],
     'Forkert chauffør eller pinkode': ['Fel förare eller PIN-kod', 'Nieprawidłowy kierowca lub kod PIN', 'السائق أو رمز PIN غير صحيح'],
     'Serveren returnerede et ugyldigt svar': ['Servern returnerade ett ogiltigt svar', 'Serwer zwrócił nieprawidłową odpowiedź', 'أعاد الخادم استجابة غير صالحة'],
     'Scan stregkode og tilføj billede før levering udføres': ['Skanna streckkoden och lägg till ett foto innan leveransen slutförs', 'Zeskanuj kod kreskowy i dodaj zdjęcie przed realizacją dostawy', 'امسح الرمز الشريطي وأضف صورة قبل إتمام التسليم'],
