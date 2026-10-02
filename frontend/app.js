@@ -32,13 +32,12 @@
 
         // Restores a saved driver session or displays the login view on startup.
         window.onload = () => {
-            if (currentDriver && sessionToken) {
+            localStorage.removeItem('sessionToken');
+            if (currentDriver) {
                 showApp();
             } else {
                 currentDriver = null;
-                sessionToken = null;
                 localStorage.removeItem('currentDriver');
-                localStorage.removeItem('sessionToken');
                 showLogin();
             }
         };
@@ -47,6 +46,15 @@
         function showLogin() {
             document.getElementById('loginView').classList.remove('hidden');
             document.getElementById('appContainer').classList.add('hidden');
+        }
+
+        function handleSessionExpired() {
+            stopLocationUpdates();
+            currentDriver = null;
+            activeRoute = null;
+            localStorage.removeItem('currentDriver');
+            localStorage.removeItem('activeRoute');
+            showLogin();
         }
 
         // Shows the application view, starts location tracking, and loads the saved route or route list.
@@ -85,6 +93,7 @@
             try {
                 const response = await fetch('/api/auth/login', {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: {
                         'Content-Type': 'application/json'
                     },
@@ -109,29 +118,26 @@
                 }
 
                 currentDriver = data.driver;
-                sessionToken = data.session_token;
                 activeRoute = null;
 
                 localStorage.setItem(
                     'currentDriver',
                     JSON.stringify(currentDriver)
                 );
-                localStorage.setItem('sessionToken', sessionToken);
 
                 localStorage.removeItem('activeRoute');
 
                 pinInput.value = '';
 
                 showApp();
+                alert('Husk at starte Traccar Client (Continuous tracking), så din position sendes under navigation.');
             } catch (err) {
                 console.error('Loginfejl:', err);
 
                 currentDriver = null;
-                sessionToken = null;
                 activeRoute = null;
 
                 localStorage.removeItem('currentDriver');
-                localStorage.removeItem('sessionToken');
                 localStorage.removeItem('activeRoute');
 
                 pinInput.value = '';
@@ -157,17 +163,15 @@
             });
 
         // Stops tracking, clears the saved session, and reloads the page to log out.
-        function logoutDriver() {
+        async function logoutDriver() {
             stopLocationUpdates();
-            if (sessionToken) {
-                fetch('/api/auth/logout', {
-                    method: 'POST',
-                    headers: { Authorization: `Bearer ${sessionToken}` }
-                }).catch(() => {});
-            }
+            alert('Husk at slå Traccar Client fra (Continuous tracking), så din position ikke længere sendes.');
+            await fetch('/api/auth/logout', {
+                method: 'POST',
+                credentials: 'same-origin'
+            }).catch(() => {});
             localStorage.clear();
             currentDriver = null;
-            sessionToken = null;
             activeRoute = null;
             window.location.reload();
         }
@@ -179,6 +183,7 @@
         // Fetches the driver's routes and renders them as selectable cards.
         async function loadRoutes() {
             document.getElementById('routeSelectView').classList.remove('hidden');
+            document.getElementById('routePicklistView').classList.add('hidden');
             document.getElementById('stopsView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.add('hidden');
             document.getElementById('deliveryActionsView').classList.add('hidden');
@@ -190,8 +195,28 @@
                 const container = document.getElementById('routesList');
                 container.innerHTML = '<p>Henter ture...</p>';
 
-                const res = await fetch(`/api/routes/${currentDriver.driver_id}`);
-                const routes = await res.json();
+                const res = await fetch('/api/Rute/Get');
+                if (res.status === 401) {
+                    handleSessionExpired();
+                    return;
+                }
+                if (!res.ok) {
+                    throw new Error('Kunne ikke hente ture');
+                }
+
+                const routeStops = await res.json();
+                const routesById = new Map();
+                routeStops.forEach(stop => {
+                    const routeId = Number(stop.ActualRouteId);
+                    if (!routesById.has(routeId)) {
+                        routesById.set(routeId, {
+                            route_id: routeId,
+                            route_date: stop.Date,
+                            status: stop.Planning_Status || stop.DeliveryStatus
+                        });
+                    }
+                });
+                const routes = Array.from(routesById.values());
 
                 container.innerHTML = '';
 
@@ -220,6 +245,138 @@
             }
         }
 
+        async function showRouteHistory() {
+            document.getElementById('routeSelectView').classList.add('hidden');
+            document.getElementById('routeHistoryView').classList.remove('hidden');
+            document.getElementById('historyList').classList.remove('hidden');
+            document.getElementById('historyDetails').classList.add('hidden');
+
+            const container = document.getElementById('historyList');
+            container.textContent = 'Henter historik...';
+
+            try {
+                const response = await fetch('/api/historicroute/GetHistoricRoutes');
+                if (response.status === 401) {
+                    handleSessionExpired();
+                    return;
+                }
+                if (!response.ok) {
+                    throw new Error('Kunne ikke hente historik');
+                }
+
+                const routes = await response.json();
+                container.replaceChildren();
+
+                if (routes.length === 0) {
+                    container.textContent = 'Ingen historiske ture fundet.';
+                    return;
+                }
+
+                routes.forEach(route => {
+                    const card = document.createElement('article');
+                    card.className = 'card';
+
+                    const summary = document.createElement('div');
+                    summary.className = 'history-route-summary';
+
+                    const routeName = document.createElement('strong');
+                    routeName.textContent = route.RouteRef || `Tur #${route.RouteID}`;
+
+                    const routeDate = document.createElement('span');
+                    routeDate.textContent = new Date(route.DriveDate).toLocaleDateString('da-DK');
+                    summary.append(routeName, routeDate);
+
+                    const openButton = document.createElement('button');
+                    openButton.className = 'btn btn-detail';
+                    openButton.type = 'button';
+                    openButton.textContent = 'Vis stop';
+                    openButton.addEventListener('click', () => showHistoricRouteDetails(route));
+
+                    card.append(summary, openButton);
+                    container.appendChild(card);
+                });
+            } catch (error) {
+                console.error(error);
+                container.textContent = 'Fejl ved indlæsning af historik.';
+            }
+        }
+
+        async function showHistoricRouteDetails(route) {
+            const historyList = document.getElementById('historyList');
+            const historyDetails = document.getElementById('historyDetails');
+            const stopsContainer = document.getElementById('historyStopsContainer');
+            const routeName = route.RouteRef || `Tur #${route.RouteID}`;
+
+            historyList.classList.add('hidden');
+            historyDetails.classList.remove('hidden');
+            document.getElementById('historyRouteTitle').textContent = routeName;
+            stopsContainer.textContent = 'Henter stop...';
+
+            try {
+                const response = await fetch(
+                    `/api/historicroute/GetHistoricRouteDetails?actualRouteid=${encodeURIComponent(route.ActualRouteID)}`
+                );
+                if (response.status === 401) {
+                    handleSessionExpired();
+                    return;
+                }
+                if (!response.ok) {
+                    throw new Error('Kunne ikke hente turdetaljer');
+                }
+
+                const stops = await response.json();
+                stopsContainer.replaceChildren();
+
+                if (stops.length === 0) {
+                    stopsContainer.textContent = 'Ingen stop på denne tur.';
+                    return;
+                }
+
+                stops.forEach(stop => {
+                    const card = document.createElement('article');
+                    card.className = 'card history-stop-card';
+
+                    const stopNumber = document.createElement('div');
+                    stopNumber.className = 'history-stop-number';
+                    stopNumber.textContent = `Stop ${stop.StopNrTekst || stop.StopNr}`;
+
+                    const name = document.createElement('div');
+                    name.className = 'history-stop-name';
+                    name.textContent = stop.DestName || '';
+
+                    const address = document.createElement('div');
+                    address.className = 'history-stop-address';
+                    address.textContent = [stop.DestAdr, stop.DestAdr2, stop.DestZip, stop.DestCity]
+                        .filter(Boolean)
+                        .join(', ');
+
+                    const meta = document.createElement('div');
+                    meta.className = 'history-stop-meta';
+                    meta.textContent = [
+                        stop.Colli ? `${stop.Colli} kolli` : '',
+                        stop.pakke_indhold || ''
+                    ].filter(Boolean).join(' · ');
+
+                    card.append(stopNumber, name, address, meta);
+                    stopsContainer.appendChild(card);
+                });
+            } catch (error) {
+                console.error(error);
+                stopsContainer.textContent = 'Fejl ved indlæsning af turdetaljer.';
+            }
+        }
+
+        function showHistoryList() {
+            document.getElementById('historyDetails').classList.add('hidden');
+            document.getElementById('historyList').classList.remove('hidden');
+        }
+
+        function closeRouteHistory() {
+            document.getElementById('routeHistoryView').classList.add('hidden');
+            document.getElementById('routeSelectView').classList.remove('hidden');
+            loadRoutes();
+        }
+
         // Activates a route, optionally saves it locally, and loads its delivery stops.
         function selectRoute(route, save = true) {
             activeRoute = route;
@@ -231,6 +388,7 @@
             document.getElementById('hdrRouteInfo').textContent = `Aktiv Tur #${route.route_id} (${rDate})`;
 
             document.getElementById('routeSelectView').classList.add('hidden');
+            document.getElementById('routePicklistView').classList.add('hidden');
             document.getElementById('stopsView').classList.remove('hidden');
             document.getElementById('deliveryDetailView').classList.add('hidden');
             document.getElementById('deliveryActionsView').classList.add('hidden');
@@ -238,6 +396,285 @@
             loadStops(route.route_id);
             updateLocation();
         }
+
+        async function showRoutePicklist() {
+            if (!activeRoute) return;
+
+            document.getElementById('stopsView').classList.add('hidden');
+            document.getElementById('routePicklistView').classList.remove('hidden');
+            document.getElementById('routePicklistTitle').textContent = `Plukliste · Tur #${activeRoute.route_id}`;
+            document.getElementById('routePicklistMessage').textContent = '';
+            document.getElementById('routePicklistBarcode').value = '';
+            await loadRoutePicklist();
+        }
+
+        async function loadRoutePicklist() {
+            if (!activeRoute) return;
+
+            const container = document.getElementById('routePicklistPackages');
+            const statusElement = document.getElementById('routePicklistStatus');
+            const closeButton = document.getElementById('routePicklistCloseButton');
+            container.textContent = 'Henter pakker...';
+
+            try {
+                const [listResponse, stateResponse] = await Promise.all([
+                    fetch(`/api/v2/plukliste/get?actualrouteId=${encodeURIComponent(activeRoute.route_id)}`),
+                    fetch(`/api/v2/plukliste/getleveringsstatus?actualrouteId=${encodeURIComponent(activeRoute.route_id)}`)
+                ]);
+
+                if (listResponse.status === 401 || stateResponse.status === 401) {
+                    handleSessionExpired();
+                    return;
+                }
+                if (!listResponse.ok || !stateResponse.ok) {
+                    throw new Error('Kunne ikke hente pluklisten');
+                }
+
+                currentPicklistPackages = await listResponse.json();
+                const picklistStatus = await stateResponse.json();
+                statusElement.textContent = Number(picklistStatus) === 5
+                    ? 'Pluklisten er afsluttet'
+                    : `${currentPicklistPackages.filter(item => item.IsScanned).length} af ${currentPicklistPackages.length} kolli scannet`;
+                closeButton.disabled = Number(picklistStatus) === 5;
+                closeButton.textContent = Number(picklistStatus) === 5 ? 'Afsluttet' : 'Afslut plukliste';
+                renderRoutePicklist();
+            } catch (error) {
+                console.error(error);
+                container.textContent = 'Fejl ved indlæsning af pluklisten.';
+            }
+        }
+
+        function renderRoutePicklist() {
+            const container = document.getElementById('routePicklistPackages');
+            const closeDisabled = document.getElementById('routePicklistCloseButton').disabled;
+            container.replaceChildren();
+
+            if (currentPicklistPackages.length === 0) {
+                container.textContent = 'Ingen pakker på denne tur.';
+                return;
+            }
+
+            for (const item of currentPicklistPackages) {
+                const card = document.createElement('article');
+                card.className = `card picklist-card ${item.IsScanned ? 'scanned' : ''}`;
+
+                const heading = document.createElement('div');
+                heading.className = 'picklist-card-heading';
+                const stopLabel = document.createElement('strong');
+                stopLabel.textContent = `Stop ${item.StopNr} · ${item.DestName || ''}`;
+                const packageStatus = document.createElement('span');
+                packageStatus.className = 'picklist-card-status';
+                const statusLabels = {
+                    '9': 'MANGLER',
+                    '10': 'RETUR',
+                    '19': 'LEVERET MED FORBEHOLD',
+                    '20': 'LEVERET',
+                    '21': 'I GANG',
+                    '80': 'EMBALLAGE DEFEKT',
+                    '90': 'MODTAGET',
+                    '91': 'SCANNET',
+                    '92': 'ANKOMMET',
+                    '101': 'LEVERET',
+                    '102': 'VARER AFHENTET',
+                    '103': 'INGEN HJEMME',
+                    '104': 'FEJL I ADRESSE',
+                    '105': 'SAT U/KVITTERING',
+                    '106': 'MODTAGELSE NÆGTET'
+                };
+                packageStatus.textContent = statusLabels[String(item.LastStatusId)] || (item.IsScanned ? 'SCANNET' : 'VENTER');
+                heading.append(stopLabel, packageStatus);
+
+                const barcode = document.createElement('div');
+                barcode.className = 'history-stop-meta';
+                barcode.textContent = item.ArtID;
+
+                const details = document.createElement('div');
+                details.className = 'picklist-card-details';
+                details.hidden = Boolean(item.HideDetails);
+                const detailsText = [
+                    item.pakke_indhold || '',
+                    item.Weight_pakke ? `${Number(item.Weight_pakke).toFixed(2)} kg` : '',
+                    item.Volumen_pakke ? `${Number(item.Volumen_pakke).toFixed(2)} m³` : '',
+                    item.DestZip || ''
+                ].filter(Boolean).join(' · ');
+                details.textContent = detailsText;
+
+                const actions = document.createElement('div');
+                actions.className = 'picklist-card-actions';
+                actions.hidden = !item.ActionsOpen;
+
+                const toggleButton = document.createElement('button');
+                toggleButton.className = 'btn btn-reset';
+                toggleButton.type = 'button';
+                toggleButton.textContent = item.HideDetails ? 'Vis detaljer' : 'Skjul detaljer';
+                toggleButton.addEventListener('click', () => setPicklistDetails(item, !item.HideDetails));
+
+                const scanButton = document.createElement('button');
+                scanButton.className = 'btn btn-green';
+                scanButton.type = 'button';
+                scanButton.textContent = item.IsScanned ? 'Scannet' : 'Markér scannet';
+                scanButton.disabled = item.IsScanned || closeDisabled;
+                scanButton.addEventListener('click', () => recordPicklistStatus(item, '91'));
+
+                const actionsToggle = document.createElement('button');
+                actionsToggle.className = 'btn btn-detail';
+                actionsToggle.type = 'button';
+                actionsToggle.textContent = item.ActionsOpen ? 'Luk handlinger' : 'Handling';
+                actionsToggle.disabled = closeDisabled;
+                actionsToggle.addEventListener('click', () => {
+                    for (const packageItem of currentPicklistPackages) {
+                        packageItem.ActionsOpen = packageItem === item && !item.ActionsOpen;
+                    }
+                    renderRoutePicklist();
+                });
+
+                const primaryActions = document.createElement('div');
+                primaryActions.className = 'picklist-primary-actions';
+                primaryActions.append(toggleButton, scanButton, actionsToggle);
+
+                const damageButton = document.createElement('button');
+                damageButton.className = 'btn btn-detail';
+                damageButton.type = 'button';
+                damageButton.textContent = 'Emballage defekt';
+                damageButton.disabled = closeDisabled;
+                damageButton.addEventListener('click', () => choosePicklistDamagePhoto(item));
+                actions.appendChild(damageButton);
+
+                const missingButton = document.createElement('button');
+                missingButton.className = 'btn btn-reset';
+                missingButton.type = 'button';
+                missingButton.textContent = 'Mangler';
+                missingButton.disabled = true;
+                missingButton.title = 'Kræver lagerbekræftelse, som ikke findes i HTML-simulatoren endnu';
+                actions.appendChild(missingButton);
+
+                card.append(heading, barcode, details, primaryActions, actions);
+                container.appendChild(card);
+            }
+        }
+
+        async function setPicklistDetails(item, hideDetails) {
+            const response = await fetch(
+                `/api/v2/plukliste/updateshowdetails?pakkeId=${encodeURIComponent(item.ArtID)}&hideDetails=${hideDetails}`
+            );
+            if (response.status === 401) {
+                handleSessionExpired();
+                return;
+            }
+            if (!response.ok) {
+                alert('Kunne ikke opdatere pakkevisningen');
+                return;
+            }
+
+            item.HideDetails = hideDetails;
+            renderRoutePicklist();
+        }
+
+        async function recordPicklistStatus(item, statusId, extra = {}) {
+            const response = await fetch('/api/v1/pakkestatus/insert', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    packageId: item.ArtID,
+                    statusId,
+                    manuelregistrering: false,
+                    ...extra
+                })
+            });
+            const result = await response.json();
+            if (response.status === 401) {
+                handleSessionExpired();
+                return;
+            }
+            if (!response.ok) {
+                document.getElementById('routePicklistMessage').textContent = result.error || 'Pakkestatus kunne ikke gemmes';
+                return;
+            }
+
+            document.getElementById('routePicklistMessage').textContent = 'Pakkestatus gemt';
+            await loadRoutePicklist();
+        }
+
+        function choosePicklistDamagePhoto(item) {
+            pendingPicklistDamagePackage = item;
+            document.getElementById('routePicklistDamagePhoto').click();
+        }
+
+        async function uploadPicklistDamagePhoto(event) {
+            const file = event.target.files[0];
+            const item = pendingPicklistDamagePackage;
+            event.target.value = '';
+            pendingPicklistDamagePackage = null;
+            if (!file || !item) return;
+
+            const formData = new FormData();
+            formData.set('deliveryId', item.DeliveryID);
+            formData.set('imageType', 'IMG');
+            formData.set('file', file, file.name);
+
+            try {
+                const uploadResponse = await fetch('/api/Pakke/UploadFile/', {
+                    method: 'POST',
+                    body: formData
+                });
+                if (uploadResponse.status === 401) {
+                    handleSessionExpired();
+                    return;
+                }
+                if (!uploadResponse.ok) {
+                    throw new Error('Billedet kunne ikke uploades');
+                }
+
+                const photoUrl = await uploadResponse.json();
+                await recordPicklistStatus(item, '80', {
+                    billedeType: '1',
+                    url: photoUrl
+                });
+            } catch (error) {
+                console.error(error);
+                document.getElementById('routePicklistMessage').textContent = error.message || 'Billedet kunne ikke uploades';
+            }
+        }
+
+        async function closePicklistForRoute() {
+            if (!activeRoute) return;
+            const response = await fetch(
+                `/api/v2/plukliste/close?actualrouteId=${encodeURIComponent(activeRoute.route_id)}`
+            );
+            if (response.status === 401) {
+                handleSessionExpired();
+                return;
+            }
+            if (!response.ok) {
+                document.getElementById('routePicklistMessage').textContent = 'Pluklisten kunne ikke afsluttes';
+                return;
+            }
+
+            await loadRoutePicklist();
+        }
+
+        function closeRoutePicklist() {
+            document.getElementById('routePicklistView').classList.add('hidden');
+            document.getElementById('stopsView').classList.remove('hidden');
+        }
+
+        document.getElementById('routePicklistScanForm').addEventListener('submit', async event => {
+            event.preventDefault();
+            const barcode = document.getElementById('routePicklistBarcode').value.trim();
+            const item = currentPicklistPackages.find(packageItem => packageItem.ArtID === barcode);
+            if (!item) {
+                document.getElementById('routePicklistMessage').textContent = 'Pakken findes ikke på denne rute';
+                return;
+            }
+            if (item.IsScanned) {
+                document.getElementById('routePicklistMessage').textContent = 'Pakken er allerede scannet';
+                return;
+            }
+            await recordPicklistStatus(item, '91');
+            document.getElementById('routePicklistBarcode').value = '';
+        });
+
+        document.getElementById('routePicklistDamagePhoto').addEventListener('change', uploadPicklistDamagePhoto);
 
         // Clears the active route and returns to the driver's route list.
         function resetActiveRoute() {
@@ -254,6 +691,13 @@
 
             try {
                 const res = await fetch(`/api/routes/${routeId}/stops`);
+                if (res.status === 401) {
+                    handleSessionExpired();
+                    return;
+                }
+                if (!res.ok) {
+                    throw new Error('Kunne ikke hente stop');
+                }
                 const stops = await res.json();
                 currentStops = stops;
                 container.innerHTML = '';
@@ -600,7 +1044,7 @@
             container.innerHTML = '<div class="card"><p>Henter kommentarer...</p></div>';
 
             try {
-                const res = await fetch(`/api/deliveries/${deliveryId}/comments`);
+                const res = await fetch(`/api/Rute/GetComments?deliveryid=${encodeURIComponent(deliveryId)}`);
                 const comments = await res.json();
 
                 if (!res.ok) {
@@ -614,13 +1058,23 @@
             }
         }
 
+        function escapeCommentHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, character => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            })[character]);
+        }
+
         // Renders backend comments and a textarea for adding a new comment.
         function renderDeliveryComments(stop, comments) {
             const deliveryId = stop.delivery_id || stop.id;
             const commentItems = comments.length
                 ? comments.map(comment => {
-                    const createdAt = new Date(comment.created_at).toLocaleString('da-DK');
-                    return `<div class="event-item">${comment.comment_text}<span class="event-time">${createdAt}</span></div>`;
+                    const createdAt = new Date(comment.CreateDate).toLocaleString('da-DK');
+                    return `<div class="event-item">${escapeCommentHtml(comment.Comment)}<span class="event-time">${escapeCommentHtml(createdAt)}</span></div>`;
                 }).join('')
                 : '<p>Ingen kommentarer endnu.</p>';
 
@@ -631,7 +1085,7 @@
                         <span>Stop ${stop.stop_order}</span>
                     </div>
                     <h3>Kommentar</h3>
-                    <p style="margin-top: 6px; color: #07566d;">${stop.customer_name}</p>
+                    <p style="margin-top: 6px; color: #07566d;">${escapeCommentHtml(stop.customer_name)}</p>
                     <div class="event-list">${commentItems}</div>
                     <label class="stop-section-label" for="commentText-${deliveryId}">Ny kommentar</label>
                     <textarea class="event-input" id="commentText-${deliveryId}" placeholder="Skriv ny kommentar for dette stop"></textarea>
@@ -650,12 +1104,12 @@
 
             if (commentText) {
                 try {
-                    const res = await fetch(`/api/deliveries/${deliveryId}/comments`, {
+                    const res = await fetch('/api/Rute/WriteComment', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            driver_id: currentDriver ? currentDriver.driver_id : null,
-                            comment_text: commentText
+                            DeliveryID: deliveryId,
+                            Comment: commentText
                         })
                     });
                     const data = await res.json();

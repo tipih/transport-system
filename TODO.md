@@ -64,6 +64,44 @@
 
 ---
 
+## iPhone API parity
+
+- [x] Inspect the iPhone app's authentication flow and API endpoints.
+- [x] Inventory the 21 BFT API operations, plus the external SMS operation, recording client-observed methods, paths, payloads, responses, and auth requirements in `docs/iphone-api-contract.md`; production-side behavior remains to be verified.
+- [ ] Verify whether production supports browser CORS and a secure login/session flow; if not, decide whether production can be changed or a server-side adapter is required.
+- [x] Define a secure HTML auth flow: POST credentials, issue an expiring HttpOnly session cookie, and never persist passwords or bearer tokens in browser storage.
+- [ ] Configure the frontend API origin per deployment; use same-origin `/api/` proxying where available, otherwise configure explicit production CORS. Do not depend on `rahrnet.duckdns.org` in production.
+- [x] Smoke-test the simulation HTML login and route-loading flow; protect route list/stops with session and driver-ownership checks.
+- [x] Capture source-derived `User/SignIn` expectations and the sanitized `Rute/Get` simulation shape in `docs/iphone-api-contract.md`.
+- [x] Implement the simulation login and route-loading slice, preserving route-stop fields while using the secure HTML auth flow.
+- [x] Test the first slice with a non-production account through the local HTTPS frontend and API proxy.
+- [ ] Test the first slice through the production deployment path after its origin and authentication requirements are confirmed.
+- [x] Implement and test iPhone-style comment read/write routes using `delivery_comments`, session identity, and delivery ownership checks.
+- [x] Implement and test historic route list/details using the existing routes and deliveries data, with session and driver-ownership checks.
+- [x] Add an HTML history view that consumes the simulator history endpoints and follows the iPhone history workflow.
+- [ ] Design pause persistence and implement pause read/write routes after database changes are resumed.
+- [x] Implement and test iPhone package list/status operations using existing package and audit fields; require session and driver ownership on package reads/scans.
+- [x] Implement and test secure iPhone-style barcode delivery lookup using the existing package/route/delivery data.
+- [x] Implement and test secure iPhone-style delivery measurement updates using audit metadata and barcode lookup.
+- [x] Enforce session ownership on the existing delivery completion/status endpoint.
+- [x] Implement and test secure delivery-header read/update with audit-backed values and hub statuses `61`/`62`.
+- [x] Implement and test the session-protected simulator delivery-status catalog; its IDs/flags are explicitly synthetic.
+- [x] Implement and test simulator package/delivery completion transitions for source-observed status IDs and the local status catalog; close the parent delivery only after all packages complete.
+- [ ] Verify the production status IDs and requirement policies before cutover; simulator IDs `101`-`106` are synthetic.
+- [x] Persist pick-list detail visibility and close state in audit metadata without adding database fields.
+- [x] Implement and test session-protected photo/signature uploads and audit-only SMS/advisory stubs; the simulation never sends real SMS.
+- [ ] Add contract tests for all 21 BFT API operations and run the same HTML workflows against the simulator and the production API path.
+- [ ] Keep upstream TLS certificate validation enabled, redact credentials from logs, and keep provider/signing secrets out of source control; rotate any credentials exposed in the iPhone source.
+
+## Pluk liste (truck-loading pick list)
+
+- [x] Add a route-wide HTML view showing every package for the selected trip.
+- [x] Use descending stop order so the last-delivered packages load first, matching the iPhone app.
+- [x] Support route-wide barcode/HID scan, persisted detail hiding, and package damage photo/status actions.
+- [x] Reuse the same package scan state as the per-stop `Scan stregkode` checklist.
+- [x] Record damage outcomes and retain scan state; exception statuses requiring comments save them to delivery comments.
+- [ ] Add warehouse-admin authentication/confirmation before enabling the `Mangler` package status; it is currently disabled in HTML and rejected by the API.
+
 ## Package scanning
 
 - [ ] Decide the barcode format and whether every package barcode is globally unique.
@@ -83,12 +121,13 @@
 
 - [x] Use the browser `BarcodeDetector` API where supported.
 - [x] Add a ZXing-based fallback for browsers without `BarcodeDetector`.
-- [ ] Display every package with a clear `VENTER` or `LEVERET` state.
+- [x] Display every package with a clear scan/delivery status in the route-wide pick list.
 - [x] Tick off a package immediately after a successful scan.
 - [x] Show a clear error when a package belongs to another delivery or route.
 - [x] Add a manual barcode fallback for devices where camera scanning is unavailable.
 - [x] Replace the temporary `Scan stregkode` checkmark with backend package validation.
 - [x] Keep scan view open for multiple package scans and close it when all packages are scanned.
+- [ ] Test scanning with an external Bluetooth (HID keyboard-wedge) barcode scanner and confirm the Enter-terminated input works end to end; verify behavior if the scanner's terminator is Tab instead of Enter.
 - [x] Allow local manual package checks when the browser is offline.
 
 ## Future background location tracking

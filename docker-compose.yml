@@ -37,9 +37,12 @@ services:
       DB_PORT: "5432"
       PORT: "3000"
       MONITOR_TOKEN: "${MONITOR_TOKEN:-change-me-monitor-token}"
+      TRACCAR_TOKEN: "${TRACCAR_TOKEN:-}"
 
     ports:
       - "127.0.0.1:3000:3000"
+      # LAN-only access for /debug/locations; do not port-forward 3000 on the router.
+      - "192.168.0.28:3000:3000"
 
     volumes:
       - uploads:/app/uploads

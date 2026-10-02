@@ -22,19 +22,23 @@ Nginx frontend container
   |-- HTTPS :443 ----> serve frontend and proxy requests
   |                     |-- static files: HTML, CSS, and JavaScript
   |                     |-- /api/* ------> Express backend :3000
-  |                     |-- /uploads/* --> Express upload directory
     |
     v
 PostgreSQL database
 ```
 
-Nginx is the only public web entry point for the frontend deployment. It terminates
-TLS using the mounted certificate, serves the static single-page application, and
-redirects unknown frontend paths to `index.html` for client-side view handling. It
-also reverse-proxies API and upload requests to the backend while forwarding the
-original host, client IP, and HTTPS protocol headers. The frontend container is
-built from `nginx:alpine`; it does not run application logic or connect directly to
-PostgreSQL.
+Nginx serves the single-page application and proxies same-origin `/api/` requests
+to Express. Delivery media is not exposed as static `/uploads/` content; it is
+retrieved through session-protected API routes. The frontend container is built
+from `nginx:alpine`; it does not run application logic or connect directly to
+PostgreSQL. In this simulation Compose also publishes backend port `3000` on
+loopback and the configured LAN address for development/debugging. Do not expose
+that port to the public internet; production should reach the application through
+the production frontend's HTTPS reverse proxy.
+
+Related documentation: [architecture/security briefing](docs/architecture-security-briefing.html),
+[production integration and security checklist](docs/production-readiness-security.md), and
+[iPhone API contract inventory](docs/iphone-api-contract.md).
 
 ## Requirements
 
@@ -109,7 +113,7 @@ Do this only when the existing database data is no longer needed.
 
 ## Driver login
 
-The development driver accounts are configured in `docker-compose.yml`:
+The development driver accounts are seeded by `init.sql`:
 
 | Driver | ID | Development PIN |
 |---|---:|---:|
@@ -117,7 +121,8 @@ The development driver accounts are configured in `docker-compose.yml`:
 | Mette Hansen | 2 | 2345 |
 | Anders Nielsen | 3 | 3456 |
 
-These values are development credentials. Change them before using the application in a real environment.
+These values are development credentials only. Replace them and use a managed
+secret source before any production deployment.
 
 ## Frontend structure
 
@@ -125,8 +130,8 @@ The frontend remains a single-page application, but its responsibilities are sep
 
 - `frontend/index.html`: application markup and the login, route, and stop containers.
 - `frontend/styles.css`: layout, responsive styling, route cards, stop cards, buttons, and BFT-style branding.
-- `frontend/app.js`: application bootstrap, authentication, route loading, delivery rendering, navigation, customer calls, SMS logging, photo uploads, and delivery status changes.
-- `frontend/state.js`: shared browser session and scanner state.
+- `frontend/app.js`: application bootstrap, cookie-based authentication, route/history/pick-list views, delivery rendering, navigation, comments, simulated SMS, uploads, and delivery actions.
+- `frontend/state.js`: non-secret browser state for the driver display, active route, and scanners. The session credential is not stored in browser storage.
 - `frontend/location.js`: browser geolocation and periodic location reporting.
 - `frontend/scanner.js`: barcode loading, manual checks, camera scanning, package validation, and delivery completion (`completeDeliveryFromDetail`).
 
@@ -136,13 +141,17 @@ scripts share one global scope, a function defined in both files would let
 live only in `scanner.js`; `app.js` must not redefine those function names.
 - `frontend/track.html`, `frontend/track.css`, and `frontend/track.js`: the token-only customer tracking page.
 - `frontend/monitor.html`, `frontend/monitor.css`, and `frontend/monitor.js`: the token-protected operations monitor.
-- `frontend/nginx.conf`: HTTP redirect, HTTPS/TLS configuration, static file serving, API proxying, upload proxying, cache-control (`no-cache, must-revalidate` on all responses so driver devices always get the latest deploy), and an explicit UTF-8 charset for `text/css`/JavaScript responses.
+- `frontend/nginx.conf`: HTTP redirect, HTTPS/TLS configuration, static file serving, same-origin API proxying, cache-control (`no-cache, must-revalidate` on all responses so driver devices always get the latest deploy), and an explicit UTF-8 charset for `text/css`/JavaScript responses. Protected media is served through API routes, not a static upload path.
 - `frontend/Dockerfile`: packages the frontend files into an Nginx image.
 
 The app is intentionally kept as vanilla HTML, CSS, and JavaScript. This avoids a build-toolchain dependency while the number of views is still small.
-
-The backend now issues a server session at login. Delivery photos and signatures
-are served through session-protected API endpoints; direct `/uploads/` access is
+The backend issues an eight-hour server-side session at login and sets it only in
+a `Secure; HttpOnly; SameSite=Lax` cookie. The login response does not expose the
+session token to JavaScript; the frontend stores only the driver's display data
+and selected route in `localStorage`. Sessions are currently held in backend
+memory, so restarts log drivers out and multiple backend replicas are not
+supported without a shared session store. Delivery photos and signatures are
+served through session-protected API endpoints; direct `/uploads/` access is
 disabled.
 
 Sensitive delivery actions are written to the internal `delivery_audit_log` table,
@@ -166,9 +175,9 @@ docker compose up -d --build
 
 Open `https://localhost/monitor.html` and enter the same token. The development
 Compose default is `change-me-monitor-token`; replace it before production.
-Database passwords, driver PINs, and the monitor token are read from `.env`,
-which is ignored by Git. The metrics endpoint rejects requests without the
-`X-Monitor-Token` header.
+Database and monitor settings are read from `.env`, which is ignored by Git.
+Demo driver PIN hashes are seeded in `init.sql`; they are not production
+credentials. The metrics endpoint rejects requests without `X-Monitor-Token`.
 
 ### Gradual load test
 
@@ -288,14 +297,14 @@ Request JSON:
 }
 ```
 
-Returns the authenticated driver's ID, name, and a server-issued session token.
-The frontend stores the token locally for the current driver session. Existing
-browser sessions without a token must log in again.
+Returns the authenticated driver's ID and name and sets an opaque session in a
+`Secure; HttpOnly; SameSite=Lax` cookie. It does not return a bearer token in
+JSON. Browser sessions are invalidated if the in-memory backend restarts.
 
 `POST /api/auth/logout`
 
-Invalidates the current session token sent in the `Authorization: Bearer <token>`
-header. Upload authorization will use this session in the next security step.
+Invalidates the session identified by the cookie (or a Bearer token for
+non-browser API clients) and clears the cookie.
 
 ### Locations
 
@@ -315,6 +324,11 @@ Request JSON:
 
 The frontend sends a location when the app starts, when the route changes, when the page becomes visible again, and approximately every two minutes.
 
+**Simulation security warning:** these two endpoints currently trust a client-
+supplied `driver_id` and do not require a driver session. They are useful only
+for the isolated test environment. Do not expose them in production before
+binding writes to the authenticated session and authorizing reads by driver.
+
 `GET /api/locations/driver/:driverId/latest`
 
 Returns the latest stored GPS position for one driver. If no position has been recorded yet, the backend returns `404`.
@@ -323,13 +337,18 @@ Returns the latest stored GPS position for one driver. If no position has been r
 
 `GET /api/routes/:driverId`
 
-Returns routes assigned to a driver. Route status is calculated from delivery progress:
+Requires a valid session whose driver ID matches `:driverId`. Returns routes
+assigned to that driver. Route status is calculated from delivery progress:
 
 - `PLANLAGT`: no deliveries completed and no other started status overrides it.
 - `I GANG`: at least one but not all stops are delivered.
 - `AFSLUTTET`: all stops are delivered.
 
 The backend also supports the compatibility endpoint `GET /api/routes/driver/:driverId`.
+
+The HTML route overview currently uses the iPhone-shaped `GET /api/Rute/Get`
+response. It returns route-stop rows for the authenticated driver and uses the
+same effective route-status calculation.
 
 ### Stops
 
@@ -348,7 +367,8 @@ Returns stops containing:
 
 `POST /api/deliveries/:deliveryId/sms`
 
-This is currently a placeholder endpoint. It does not send an SMS. It writes the contact attempt to the backend log and returns success.
+This is currently a placeholder endpoint. It does not send an SMS. It writes
+the contact attempt to the backend log and returns success.
 
 Request JSON:
 
@@ -358,7 +378,10 @@ Request JSON:
 }
 ```
 
-A real SMS provider can be connected to this endpoint later.
+No real SMS provider is connected in the simulation. The iPhone-compatible
+`POST /api/DeliveryHeader/SendSMSAndUpdate` and
+`GET /api/DeliveryHeader/UpdateAdviseringTime` are audit-only stubs and never
+send external requests.
 
 ### Delivery events
 
@@ -374,12 +397,22 @@ Request JSON:
 
 ```json
 {
-  "driver_id": 1,
   "event_text": "Kunden var ikke hjemme"
 }
 ```
 
-Events belong to the selected delivery through `delivery_id`, so each stop has its own event history.
+Events belong to the selected delivery through `delivery_id`, so each stop has
+its own event history.
+
+**Simulation security warning:** event GET/POST routes currently lack session
+and delivery-ownership checks, and the POST trusts `driver_id` from the body.
+Do not expose these endpoints in production until they derive the driver from
+the session and verify assignment.
+
+**Simulation security warning:** event GET/POST routes currently lack session
+and delivery-ownership checks, and the POST trusts `driver_id` from the body.
+Do not expose these endpoints in production until they derive the driver from
+the session and verify assignment.
 
 ### Delivery comments
 
@@ -395,12 +428,13 @@ Request JSON:
 
 ```json
 {
-  "driver_id": 1,
   "comment_text": "Kunden ønsker levering ved bagdør"
 }
 ```
 
-Comments belong to the selected delivery through `delivery_id`, so each stop has its own comment history.
+Comments belong to the selected delivery through `delivery_id`, so each stop
+has its own comment history. The server derives the author from the authenticated
+session; clients must not supply `driver_id` as the authority.
 
 ### Delivery signature
 
@@ -422,7 +456,8 @@ session.
 
 `GET /api/deliveries/:deliveryId/packages`
 
-Returns the package checklist for one delivery stop.
+Returns the package checklist for one delivery stop. Requires a valid session
+and verifies that the delivery belongs to the authenticated driver.
 
 `POST /api/deliveries/:deliveryId/packages/scan`
 
@@ -432,11 +467,45 @@ Request JSON:
 
 ```json
 {
-  "barcode": "PKG-1-01"
+  "barcode": "PKG-1-01",
+  "route_id": 1
 }
 ```
 
 The frontend can scan with the phone camera through the browser `BarcodeDetector` API. Manual barcode entry stays available as a fallback for unsupported browsers. The scan view stays open for multiple scans and closes automatically when all packages for the stop are scanned. When the browser is offline, the UI allows temporary manual package checks locally.
+
+### iPhone-compatible simulator API
+
+The simulator implements a growing subset of the iPhone API contract using the
+existing routes, deliveries, packages, comments, and audit tables. Browser calls
+use the same-origin `/api/` path and the secure session cookie; the iPhone's
+legacy username/password query parameters and Basic-auth storage are not copied.
+
+Implemented simulator flows include:
+
+- `GET /api/Rute/Get`, comments, and historic-route list/details.
+- Route-wide `GET /api/v2/plukliste/get`, detail visibility, close/status, and
+  package-status operations.
+- Barcode-based `GET /api/delivery/getdelivery`, measurement `PUT
+  /api/Delivery/Update/`, and delivery-header reads/updates.
+- `POST /api/Pakke/UploadFile/` for validated photo/signature uploads.
+- Audit-only SMS/advisory stubs. The simulator never calls the external SMS
+  provider.
+
+Status IDs `101`-`106` and their requirement flags are synthetic simulation
+values. Source-observed status IDs `19`/`20` complete packages; the parent
+delivery closes only after every package has a terminal completion event.
+Status `9` (missing package) is rejected until a warehouse-admin authorization
+flow exists. Pause endpoints and the legacy `User/SignIn` path are not
+implemented; login uses `POST /api/auth/login` instead. See
+[`docs/iphone-api-contract.md`](docs/iphone-api-contract.md) for request/response
+details and [`docs/production-readiness-security.md`](docs/production-readiness-security.md)
+for production integration prerequisites and known risks.
+
+The route-wide HTML pick list shows packages in descending stop order, supports
+HID/manual barcode scans, persists detail visibility, records damaged-package
+photos, and closes the pick list. The `Mangler` action is disabled until a
+warehouse-admin flow is available.
 
 ### Delivery completion and reset
 
@@ -568,7 +637,10 @@ Use the same pattern for any additional columns introduced later.
 
 ## Uploads
 
-Delivery photos are stored in the backend upload directory and exposed through `/uploads/`. Docker persists them in the named `uploads` volume.
+Delivery photos and signatures are stored in the backend upload directory.
+Docker persists them in the named `uploads` volume and serves them only through
+session-protected delivery media endpoints; there is no public static `/uploads/`
+URL.
 
 The backend accepts JPEG, PNG, WebP, HEIC, and HEIF images up to 20 MB. Nginx is configured with the same `client_max_body_size 20M` limit.
 
@@ -583,7 +655,7 @@ through a public URL. Access requires the assigned driver's server session.
 - Serves the frontend from `/usr/share/nginx/html`.
 - Falls back to `index.html` for the single-page application.
 - Proxies `/api/` to `backend:3000`.
-- Proxies `/uploads/` to `backend:3000`.
+- Does not expose the backend upload directory as a static path.
 
 The Compose file mounts these certificate files:
 
@@ -657,9 +729,14 @@ If the stop list fails:
 
 ## Development notes
 
-- The backend uses environment variables for database connection settings and driver PINs.
+- The backend uses environment variables for database connection settings and
+  monitor/Traccar tokens. Demo PIN hashes are seeded in `init.sql`.
 - The frontend stores the current driver and active route in browser `localStorage`.
+- The authentication credential is an `HttpOnly` session cookie, not a value in
+  `localStorage`.
 - Geolocation requires HTTPS in most mobile browsers, except for localhost development.
 - Route status is kept in sync when delivery status changes and is also recalculated when routes are listed.
 - Customer names and phone numbers currently contain fictional demo data.
-- Do not use the demo credentials, placeholder SMS logging, or public upload URLs in production without additional security work.
+- Do not use the demo credentials or SMS simulation in production. Review
+  [`docs/production-readiness-security.md`](docs/production-readiness-security.md)
+  before selecting a production integration path.

@@ -141,29 +141,26 @@
 <div class="cover">
   <div class="eyebrow">Internal Briefing</div>
   <h1>Transport Delivery System</h1>
-  <div class="subtitle">Architecture &amp; Security Overview — Prepared for owner meeting</div>
+  <div class="subtitle">Architecture &amp; Production Integration Security Overview</div>
   <div class="meta">
-    <div><strong>Scope today:</strong> Current test-environment architecture, security controls, and open questions for integrating with the production backend.</div>
-    <div><strong>Known production model:</strong> This repository will provide the <strong>frontend only</strong>. A separate web server, API, and SQL server already exist in production and are not yet documented to us.</div>
-    <div><strong>Prepared:</strong> 2026-09-25</div>
+    <div><strong>Scope:</strong> Current simulator architecture and production integration requirements inferred from the iPhone client.</div>
+    <div><strong>Production status:</strong> The real API implementation and server-side security controls have not been reviewed.</div>
+    <div><strong>Prepared:</strong> 2026-10-02</div>
   </div>
 </div>
 
 <h2>1. Purpose of this document</h2>
 <p>
-This briefing summarizes the architecture of the current test system (database, backend API,
-and frontend, all owned by this project) and the security controls that were added to it.
-It also lists the open questions that need answers from the production backend owner, since
-in the real deployment this repository will supply only the <strong>frontend</strong> — the
-web server, API, and SQL server already exist and their security model is not yet known here.
+This briefing summarizes the current simulator and the intended production request path.
+The iPhone source identifies a legacy production API base, but the production server source,
+configuration, database, and authorization policies are not available here. Client-side risks
+that can be verified from that source are documented separately from server-side questions.
 </p>
 
 <div class="note">
-<strong>Key point for today's meeting:</strong> everything under "Current test architecture"
-below describes our own sandbox, where we control and secured the backend ourselves. In the
-real rollout, the trust boundary shifts: the frontend will talk to <em>someone else's</em> API
-and database. The questions in Section 5 are designed to confirm that the same protections
-exist on that side.
+<strong>Key point:</strong> simulator controls and test results do not establish the security
+of the real BFT backend. Production must either provide a browser-safe API contract or place a
+server-side adapter in the production request path.
 </div>
 
 <h2>2. Current test architecture (this repository)</h2>
@@ -178,7 +175,7 @@ exist on that side.
       <div class="title">Nginx (frontend container)</div>
       <div class="sub">Public gateway · TLS termination · static files · reverse proxy</div>
     </div>
-    <div class="arrow-down">↓ internal Docker network only</div>
+    <div class="arrow-down">↓ Docker network; backend also has a development LAN binding</div>
     <div class="box">
       <div class="title">Node.js / Express API (backend container)</div>
       <div class="sub">Sessions · validation · business rules · audit log</div>
@@ -189,7 +186,7 @@ exist on that side.
       <div class="sub">Drivers, routes, deliveries, packages, locations, audit log</div>
     </div>
   </div>
-  <p class="legend">Solid border = fully controlled and secured by us today. Only Nginx (ports 80/443) is reachable from outside the server.</p>
+  <p class="legend">This is the simulator topology, not the production topology. Compose publishes Nginx on 80/443 and the simulator API on loopback plus a configured LAN address; do not port-forward the API.</p>
 </div>
 
 <h3>Component roles</h3>
@@ -205,7 +202,7 @@ exist on that side.
     <td><strong>Backend (Node/Express)</strong></td>
     <td>Owns all business logic: authentication, delivery status, package scanning, location
         ingestion, customer tracking tokens, audit logging, monitoring metrics.</td>
-    <td>Only from Nginx and <code>localhost</code> on the server itself (port 3000 bound to 127.0.0.1)</td>
+    <td>Nginx/Docker network plus the configured simulator LAN binding on port 3000; production should not expose the API port directly.</td>
   </tr>
   <tr>
     <td><strong>PostgreSQL</strong></td>
@@ -219,16 +216,15 @@ exist on that side.
 <h3>Network isolation</h3>
 <ul>
   <li><span class="badge ok">Closed</span> PostgreSQL port <code>5432</code> is not published to the host or LAN anymore — only reachable inside the Docker network.</li>
-  <li><span class="badge ok">Restricted</span> Backend API port <code>3000</code> is bound to <code>127.0.0.1</code> only, so it cannot be reached directly from the network — all external traffic must go through Nginx/HTTPS.</li>
+  <li><span class="badge risk">Development only</span> PostgreSQL is not published, but Compose also publishes API port <code>3000</code> on loopback and the configured LAN IP. Keep it off the public internet and remove the LAN binding in a production deployment.</li>
   <li><span class="badge ok">TLS everywhere</span> Nginx redirects all HTTP to HTTPS and terminates TLS using a certificate; HTTP is never served in plaintext to end users.</li>
 </ul>
 
 <h3>Authentication &amp; sessions</h3>
 <ul>
-  <li>Driver login issues a random, server-side session token (32 bytes, cryptographically random).</li>
-  <li>The session is also set as an <strong>HttpOnly, Secure, SameSite</strong> cookie, so JavaScript in the browser cannot read or exfiltrate it.</li>
-  <li>Old client sessions without a valid server token are forced back to the login screen.</li>
-  <li>Logout explicitly invalidates the session token server-side.</li>
+  <li>Driver login verifies the PIN against a bcrypt hash and issues a random 32-byte server-side session.</li>
+  <li>The browser receives the session only in a <strong>Secure, HttpOnly, SameSite=Lax</strong> cookie; the login JSON does not expose the token and the frontend does not store it in localStorage.</li>
+  <li>Sessions expire after eight hours and logout invalidates them. The session map is in memory, so backend restarts log users out and multiple replicas need a shared session store.</li>
 </ul>
 
 <h3>Authorization on sensitive data</h3>
@@ -240,6 +236,7 @@ exist on that side.
       and already-delivered scans.</li>
   <li>Package scan + delivery/route status updates run inside a single database transaction, so a
       failure cannot leave partially-updated data.</li>
+  <li>Route, comment, history, package, media, and pick-list simulator APIs now check the session and resource ownership.</li>
 </ul>
 
 <h3>Customer-facing tracking (no login for customers)</h3>
@@ -270,24 +267,30 @@ exist on that side.
 
 <h3>Secrets management</h3>
 <ul>
-  <li>Database password, driver PINs, and the monitor token now come from an <code>.env</code> file
-      that is excluded from Git (<code>.gitignore</code>), instead of being hardcoded in
-      <code>docker-compose.yml</code>.</li>
+    <li>Database password and monitor/Traccar tokens are configured through <code>.env</code>
+      (excluded from Git). Demo driver PIN hashes are seeded by <code>init.sql</code> and
+      must not be reused in production.</li>
 </ul>
 
 <div class="warn">
-<strong>Not yet done (acceptable for a test server, not for production):</strong>
-sessions live in backend memory only (lost on restart); some legacy endpoints still trust a
-client-supplied driver ID rather than the session; there are no automated security tests yet.
+<strong>Scope boundary:</strong> this section describes the local test architecture only; it is
+not a security assessment of the real BFT backend. The production checklist documents risks
+visible in the iPhone client and server-side questions that remain unverified.
 </div>
 
 <div class="section-break"></div>
-<h2>4. Production integration model (frontend-only)</h2>
+<h2>4. Production integration model</h2>
 <p>
-In production, this project is expected to ship <strong>only the frontend</strong>. The real
-web server, API, and SQL server already exist, are operated separately, and their internal
-security posture is <strong>not yet known to us</strong>. The diagram below shows our side
-(known, solid) versus the production backend (unknown today, dashed).
+The production frontend will use its <strong>new production domain</strong>, not
+<code>rahrnet.duckdns.org</code>. Prefer a same-origin <code>/api/</code> reverse proxy to a
+browser-safe real API or a server-side adapter. The legacy API base configured in the iPhone
+source is <code>https://appapi.bftlogistik.dk/api/</code>; its server-side implementation and
+authorization rules remain unknown.
+</p>
+<p>
+See <code>docs/production-readiness-security.md</code> for production deployment prerequisites,
+client-observed risks, and server-side questions to verify. It does not claim to audit the real
+API implementation.
 </p>
 
 <div class="diagram">
@@ -300,10 +303,10 @@ security posture is <strong>not yet known to us</strong>. The diagram below show
       <div class="title">Frontend (this repository)</div>
       <div class="sub">Static HTML/CSS/JS served by a web server — no business logic, no direct DB access</div>
     </div>
-    <div class="arrow-down">↓ HTTPS API calls — auth model TBD</div>
+    <div class="arrow-down">↓ same-origin HTTPS /api/ proxy</div>
     <div class="box unknown">
-      <div class="title">Production API server</div>
-      <div class="sub">Owned by the real system — auth, rate limiting, CORS: unknown</div>
+      <div class="title">Production API / adapter</div>
+      <div class="sub">Must provide the agreed secure browser session and iPhone-compatible business contract</div>
     </div>
     <div class="arrow-down">↓ TBD</div>
     <div class="box unknown">
@@ -311,7 +314,14 @@ security posture is <strong>not yet known to us</strong>. The diagram below show
       <div class="sub">Owned by the real system — access control, backups, encryption: unknown</div>
     </div>
   </div>
-  <p class="legend">Solid border = under our control today. Dashed border = exists in production, details to confirm at today's meeting.</p>
+  <p class="legend">The production domain and API security controls are not verified. A server-side proxy avoids browser CORS and prevents legacy reusable credentials from entering frontend code.</p>
+</div>
+
+<div class="warn">
+<strong>Observed preflight only:</strong> a credential-free OPTIONS request to the legacy API from
+the current development origin returned <code>405 Allow: POST</code> and no CORS allow-origin
+header for a requested GET. The production frontend origin is not known, so this is not a final
+CORS test. Direct browser-to-API access should not be assumed to work.
 </div>
 
 <h2>5. Questions for the backend/API owner (today's meeting)</h2>
@@ -319,6 +329,7 @@ security posture is <strong>not yet known to us</strong>. The diagram below show
 
 <h3>API &amp; authentication</h3>
 <ul class="checklist">
+  <li>Will production add a POST login that issues an expiring session, or should a server-side adapter bridge the legacy sign-in?</li>
   <li>How does the frontend authenticate to the API — session cookie, JWT/bearer token, API key, mutual TLS?</li>
   <li>Where are tokens/cookies stored and validated — is there a shared login endpoint we call, or is auth handled elsewhere (SSO)?</li>
   <li>Is the API reachable only over HTTPS? Is there an internal-only network path we must NOT expose?</li>
@@ -348,6 +359,8 @@ security posture is <strong>not yet known to us</strong>. The diagram below show
 <h3>Frontend integration specifics</h3>
 <ul class="checklist">
   <li>What exact base URL(s) should the frontend call in each environment?</li>
+  <li>Can the production web server proxy the frontend's same-origin <code>/api/</code> requests to the API/adapter?</li>
+  <li>Which production status IDs and requirement flags replace the simulator's synthetic IDs <code>101</code>-<code>106</code>?</li>
   <li>Are there existing frontend security requirements (CSP headers, allowed script sources, etc.) we must follow?</li>
   <li>Where should our static frontend be hosted/deployed in production — same server, CDN, separate host?</li>
 </ul>
@@ -355,8 +368,8 @@ security posture is <strong>not yet known to us</strong>. The diagram below show
 <h2>6. Recommendations for the frontend, regardless of backend answers</h2>
 <ul>
   <li>Keep serving the frontend only over HTTPS; never send credentials over plain HTTP.</li>
-  <li>Never store session tokens or API keys in <code>localStorage</code> if the backend can issue
-      an HttpOnly cookie instead — this is what we already do for our own test backend.</li>
+  <li>The HTML frontend uses an HttpOnly cookie with the simulator. Preserve this pattern in production; never store reusable passwords, Basic-auth values, or long-lived tokens in <code>localStorage</code>.</li>
+  <li>The iPhone client currently disables certificate validation and sends its password in a GET query. Do not copy those transport behaviors into the HTML frontend; fix certificate validation in any native release.</li>
   <li>Keep secrets (API keys, if any) out of the frontend bundle entirely; anything shipped to the
       browser is public.</li>
   <li>Confirm the production CORS/CSP policy before assuming any cross-origin call will work.</li>
@@ -364,7 +377,7 @@ security posture is <strong>not yet known to us</strong>. The diagram below show
       before reusing the current design.</li>
 </ul>
 
-<footer class="pagefoot">Transport Delivery System — Architecture &amp; Security Briefing — internal use for owner meeting.</footer>
+<footer class="pagefoot">Transport Delivery System — Architecture &amp; Production Security Briefing — internal.</footer>
 
 </body>
 </html>

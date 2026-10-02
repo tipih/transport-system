@@ -12,11 +12,13 @@ const multer = require('multer');
 
 const pool = require('./db');
 const authRoutes = require('./routes/auth');
+const debugLocationRoutes = require('./routes/debugLocations');
 const deliveryRoutes = require('./routes/deliveries');
 const healthRoutes = require('./routes/health');
 const locationRoutes = require('./routes/locations');
 const monitorRoutes = require('./routes/monitor');
 const routeRoutes = require('./routes/routes');
+const traccarRoutes = require('./routes/traccar');
 const trackingRoutes = require('./routes/tracking');
 
 const app = express();
@@ -32,6 +34,8 @@ app.use(express.urlencoded({
 app.use(healthRoutes);
 app.use(authRoutes);
 app.use(locationRoutes);
+app.use(traccarRoutes);
+app.use(debugLocationRoutes);
 app.use(monitorRoutes);
 app.use(deliveryRoutes);
 app.use(routeRoutes);

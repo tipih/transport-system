@@ -58,7 +58,6 @@ router.post('/api/auth/login', async (req, res, next) => {
 
         return res.status(200).json({
             success: true,
-            session_token: sessionToken,
             driver: {
                 driver_id: driver.driver_id,
                 name

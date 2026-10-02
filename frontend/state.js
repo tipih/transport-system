@@ -9,9 +9,6 @@
 // Restores the logged-in driver from the browser session.
 let currentDriver = JSON.parse(localStorage.getItem('currentDriver')) || null;
 
-// Restores the server-issued session token for the current browser session.
-let sessionToken = localStorage.getItem('sessionToken') || null;
-
 // Restores the selected route from the browser session.
 let activeRoute = JSON.parse(localStorage.getItem('activeRoute')) || null;
 
@@ -20,6 +17,12 @@ let currentStopId = null;
 
 // Stores the stops loaded for the active route.
 let currentStops = [];
+
+// Stores packages loaded for the route-wide pick list.
+let currentPicklistPackages = [];
+
+// Stores the package awaiting a damage-photo upload.
+let pendingPicklistDamagePackage = null;
 
 // Tracks deliveries whose required packages have been scanned in this session.
 let scannedDeliveries = {};

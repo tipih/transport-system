@@ -56,6 +56,34 @@
         .btn-green { background-color: var(--success); }
         .btn-reset { background-color: #6c757d; }
         .btn-detail { background-color: #075e73; }
+        .route-list-heading, .history-heading, .history-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+        .route-list-heading h2, .history-heading h2, .history-detail-heading h3 { margin: 0; }
+        .history-detail-heading h3 { flex: 1; min-width: 150px; color: #07566d; }
+        .btn-history, .btn-history-back { width: auto; min-width: 92px; margin: 0; padding: 10px 14px; }
+        .btn-history { background-color: #075e73; }
+        .btn-history-back { background-color: #14b8d6; }
+        .history-route-summary { display: flex; justify-content: space-between; gap: 12px; color: #07566d; }
+        .history-stop-number { margin-bottom: 8px; color: #07566d; font-weight: 700; }
+        .history-stop-name { margin-bottom: 4px; color: #07566d; font-size: 1rem; font-weight: 700; }
+        .history-stop-address, .history-stop-meta { color: #52636c; line-height: 1.4; }
+        .history-stop-meta { margin-top: 6px; font-size: 0.9rem; }
+        .picklist-state { margin: 0 0 12px; color: #07566d; font-weight: 700; }
+        .picklist-scan-form { margin: 10px 0 14px; }
+        .picklist-scan-form label { display: block; margin-bottom: 4px; color: #07566d; font-weight: 700; }
+        .picklist-scan-controls { display: grid; grid-template-columns: 1fr 88px; gap: 8px; align-items: center; }
+        .picklist-scan-controls .scan-input { min-width: 0; margin: 0; }
+        .picklist-scan-controls .btn { margin: 0; min-height: 46px; }
+        .picklist-card.scanned { border-left: 5px solid var(--success); }
+        .picklist-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; color: #07566d; }
+        .picklist-card-heading strong { overflow-wrap: anywhere; }
+        .picklist-card-status { flex: 0 0 auto; font-size: 0.84rem; font-weight: 700; }
+        .picklist-card-details { margin-top: 10px; padding-top: 8px; border-top: 1px solid #d7e1e6; color: #52636c; line-height: 1.45; }
+        .picklist-primary-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+        .picklist-primary-actions .btn { min-height: 42px; margin: 0; padding: 8px; font-size: 13px; }
+        .picklist-card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+        .picklist-card-actions[hidden] { display: none; }
+        .picklist-card-actions .btn { min-height: 42px; margin: 0; padding: 8px; font-size: 13px; }
+        .picklist-card-actions .btn:disabled, .btn:disabled { opacity: 0.55; cursor: not-allowed; }
         .stop-brand { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #0b6075; color: #07566d; }
         .bft-logo { font-size: 1.45rem; font-weight: 900; letter-spacing: 2px; line-height: 1; }
         .bft-subtitle { display: block; margin-top: 3px; font-size: 0.55rem; letter-spacing: 0.8px; font-weight: 700; }

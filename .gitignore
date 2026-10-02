@@ -13,6 +13,9 @@ certs-letsencrypt/
 *.before-*
 *.corrupt-backup
 
+# Imported iPhone app source (contains private tester and signing data)
+/BFTAPP/
+
 # Environment and secrets
 .env
 .env.*
