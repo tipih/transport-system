@@ -3,6 +3,7 @@ FROM nginx:alpine
 COPY index.html /usr/share/nginx/html/index.html
 COPY styles.css /usr/share/nginx/html/styles.css
 COPY app.js /usr/share/nginx/html/app.js
+COPY i18n.js /usr/share/nginx/html/i18n.js
 COPY state.js /usr/share/nginx/html/state.js
 COPY location.js /usr/share/nginx/html/location.js
 COPY scanner.js /usr/share/nginx/html/scanner.js

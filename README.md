@@ -84,6 +84,7 @@ docker compose exec database psql -U transport_user -d transport_test_db -c "SEL
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/001_delivery_tracking_tokens.sql
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/002_delivery_audit_log.sql
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/003_driver_profile.sql
+docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/004_driver_language_preference.sql
 docker ps -q --filter ancestor=node:20-alpine | xargs -r docker stop
 docker compose down
 ```
@@ -293,13 +294,21 @@ Request JSON:
 ```json
 {
   "driver_id": 1,
-  "pin": "1234"
+  "pin": "1234",
+  "language": "sv"
 }
 ```
 
 Returns the authenticated driver's ID and name and sets an opaque session in a
 `Secure; HttpOnly; SameSite=Lax` cookie. It does not return a bearer token in
-JSON. Browser sessions are invalidated if the in-memory backend restarts.
+JSON. The driver's saved language is returned with the driver record. A supported
+`language` value (`da`, `sv`, `pl`, or `ar`) may be included to update that preference
+at login. Browser sessions are invalidated if the in-memory backend restarts.
+
+`PATCH /api/auth/language`
+
+Requires the authenticated driver's session and saves a supported language
+preference for that driver.
 
 `POST /api/auth/logout`
 
@@ -634,6 +643,15 @@ docker compose exec -T database psql \
 ```
 
 Use the same pattern for any additional columns introduced later.
+
+Existing installations must also apply the driver language preference migration:
+
+```bash
+docker compose exec -T database psql \
+  -U transport_user \
+  -d transport_test_db \
+  < backend/migrations/004_driver_language_preference.sql
+```
 
 ## Uploads
 

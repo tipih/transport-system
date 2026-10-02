@@ -53,6 +53,15 @@
 <body>
 
     <div id="loginView">
+        <div class="language-control">
+            <label for="loginLanguageSelect" data-i18n="language-label">Sprog:</label>
+            <select id="loginLanguageSelect" data-language-selector aria-label="Sprog">
+                <option value="da">Dansk</option>
+                <option value="sv">Svenska</option>
+                <option value="pl">Polski</option>
+                <option value="ar">العربية</option>
+            </select>
+        </div>
         <h2 style="margin-bottom: 20px; text-align: center;">Chauffør Login</h2>
         <div class="form-group">
             <label for="driverSelect">Vælg Chauffør:</label>
@@ -80,6 +89,12 @@
                 <div class="driver-info"><span>🚛</span> <span id="hdrDriverName">Chauffør</span></div>
                 <div style="display: flex; align-items: center; gap: 8px;">
                     <div class="live-clock" id="hdrClock">00:00:00</div>
+                    <select id="appLanguageSelect" class="language-select" data-language-selector aria-label="Sprog">
+                        <option value="da">Dansk</option>
+                        <option value="sv">Svenska</option>
+                        <option value="pl">Polski</option>
+                        <option value="ar">العربية</option>
+                    </select>
                     <button class="btn-logout" onclick="logoutDriver()">Log ud</button>
                 </div>
             </div>
@@ -176,6 +191,7 @@
     <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden">
 
     <script src="https://unpkg.com/@zxing/browser@latest/umd/zxing-browser.min.js"></script>
+    <script src="i18n.js?v=frontend-i18n-1"></script>
     <script src="state.js?v=frontend-state-1"></script>
     <script src="location.js?v=frontend-location-2"></script>
     <script src="app.js?v=delivery-events-14" defer></script>
