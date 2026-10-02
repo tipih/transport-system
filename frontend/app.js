@@ -20,8 +20,8 @@
     // Updates the clock and date shown in the application header.
         function updateClock() {
             const now = new Date();
-            document.getElementById('hdrClock').textContent = now.toLocaleTimeString('da-DK');
-            document.getElementById('hdrDate').textContent = now.toLocaleDateString('da-DK', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+            document.getElementById('hdrClock').textContent = now.toLocaleTimeString(I18n.locale);
+            document.getElementById('hdrDate').textContent = now.toLocaleDateString(I18n.locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
         }
         setInterval(updateClock, 1000);
         updateClock();
@@ -99,7 +99,8 @@
                     },
                     body: JSON.stringify({
                         driver_id: driverId,
-                        pin: pin
+                        pin: pin,
+                        language: I18n.explicitSelection ? I18n.language : undefined
                     })
                 });
 
@@ -119,6 +120,8 @@
 
                 currentDriver = data.driver;
                 activeRoute = null;
+                I18n.setLanguage(data.driver.language || I18n.language);
+                I18n.explicitSelection = false;
 
                 localStorage.setItem(
                     'currentDriver',
@@ -170,7 +173,8 @@
                 method: 'POST',
                 credentials: 'same-origin'
             }).catch(() => {});
-            localStorage.clear();
+            localStorage.removeItem('currentDriver');
+            localStorage.removeItem('activeRoute');
             currentDriver = null;
             activeRoute = null;
             window.location.reload();
@@ -227,7 +231,7 @@
 
                 // Builds one selectable route card for each route returned by the API.
                 routes.forEach(r => {
-                    const rDate = new Date(r.route_date).toLocaleDateString('da-DK');
+                    const rDate = new Date(r.route_date).toLocaleDateString(I18n.locale);
                     const isRouteActive = String(r.status).toUpperCase() === 'I GANG';
                     const card = document.createElement('div');
                     card.className = `card ${isRouteActive ? 'route-active' : ''}`;
@@ -283,7 +287,7 @@
                     routeName.textContent = route.RouteRef || `Tur #${route.RouteID}`;
 
                     const routeDate = document.createElement('span');
-                    routeDate.textContent = new Date(route.DriveDate).toLocaleDateString('da-DK');
+                    routeDate.textContent = new Date(route.DriveDate).toLocaleDateString(I18n.locale);
                     summary.append(routeName, routeDate);
 
                     const openButton = document.createElement('button');
@@ -384,7 +388,7 @@
                 localStorage.setItem('activeRoute', JSON.stringify(route));
             }
 
-            const rDate = new Date(route.route_date).toLocaleDateString('da-DK');
+            const rDate = new Date(route.route_date).toLocaleDateString(I18n.locale);
             document.getElementById('hdrRouteInfo').textContent = `Aktiv Tur #${route.route_id} (${rDate})`;
 
             document.getElementById('routeSelectView').classList.add('hidden');
@@ -1073,7 +1077,7 @@
             const deliveryId = stop.delivery_id || stop.id;
             const commentItems = comments.length
                 ? comments.map(comment => {
-                    const createdAt = new Date(comment.CreateDate).toLocaleString('da-DK');
+                    const createdAt = new Date(comment.CreateDate).toLocaleString(I18n.locale);
                     return `<div class="event-item">${escapeCommentHtml(comment.Comment)}<span class="event-time">${escapeCommentHtml(createdAt)}</span></div>`;
                 }).join('')
                 : '<p>Ingen kommentarer endnu.</p>';

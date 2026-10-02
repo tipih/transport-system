@@ -84,6 +84,7 @@ docker compose exec database psql -U transport_user -d transport_test_db -c "SEL
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/001_delivery_tracking_tokens.sql
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/002_delivery_audit_log.sql
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/003_driver_profile.sql
+docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/004_driver_language_preference.sql
 docker ps -q --filter ancestor=node:20-alpine | xargs -r docker stop
 docker compose down
 ```
