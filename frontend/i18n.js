@@ -1,5 +1,6 @@
 const DRIVER_TRANSLATIONS = {
     'Sprog:': ['Språk:', 'Język:', 'اللغة:'],
+    Sprog: ['Språk', 'Język', 'اللغة'],
     'Transport Chauffør App': ['Transportörsapp', 'Aplikacja transportowa', 'تطبيق النقل'],
     'Chauffør Login': ['Förarloggning', 'Logowanie kierowcy', 'تسجيل دخول السائق'],
     'Vælg Chauffør:': ['Välj förare:', 'Wybierz kierowcę:', 'اختر السائق:'],
@@ -181,7 +182,12 @@ const DRIVER_TRANSLATIONS = {
     'INGEN HJEMME': ['INGEN HEMMA', 'NIKOGO NIE MA W DOMU', 'لا يوجد أحد في المنزل'],
     'FEJL I ADRESSE': ['FEL ADRESS', 'BŁĘDNY ADRES', 'خطأ في العنوان'],
     'SAT U/KVITTERING': ['LÄMNAD UTAN KVITTENS', 'POZOSTAWIONO BEZ POTWIERDZENIA', 'تم الترك بدون إيصال'],
-    'MODTAGELSE NÆGTET': ['MOTTAGNING NEKAD', 'ODMOWA PRZYJĘCIA', 'تم رفض الاستلام']
+    'MODTAGELSE NÆGTET': ['MOTTAGNING NEKAD', 'ODMOWA PRZYJĘCIA', 'تم رفض الاستلام'],
+    PLANLAGT: ['PLANERAD', 'ZAPLANOWANO', 'مخطط'],
+    AFSLUTTET: ['AVSLUTAD', 'ZAKOŃCZONO', 'مكتمل'],
+    'Lars Jensen (Chauffør 1)': ['Lars Jensen (Förare 1)', 'Lars Jensen (Kierowca 1)', 'لارس ينسن (السائق 1)'],
+    'Mette Hansen (Chauffør 2)': ['Mette Hansen (Förare 2)', 'Mette Hansen (Kierowca 2)', 'ميتّه هانسن (السائق 2)'],
+    'Anders Nielsen (Chauffør 3)': ['Anders Nielsen (Förare 3)', 'Anders Nielsen (Kierowca 3)', 'أندرس نيلسن (السائق 3)']
 };
 
 const SUPPORTED_FRONTEND_LANGUAGES = ['da', 'sv', 'pl', 'ar'];
@@ -207,7 +213,7 @@ const I18n = {
     language: SUPPORTED_FRONTEND_LANGUAGES.includes(localStorage.getItem('preferredLanguage'))
         ? localStorage.getItem('preferredLanguage')
         : 'da',
-    explicitSelection: false,
+    explicitSelection: localStorage.getItem('languageSelectionPending') === 'true',
     get locale() {
         return LANGUAGE_LOCALES[this.language] || LANGUAGE_LOCALES.da;
     },
@@ -230,6 +236,10 @@ const I18n = {
                 [/^Aktiv Tur #(\d+) \((.+)\)$/, 'Aktiv rutt #$1 ($2)'],
                 [/^Plukliste · Tur #(\d+)$/, 'Plocklista · Rutt #$1'],
                 [/^Stop (.+) · (.+)$/, 'Stopp $1 · $2'],
+                [/^Stop (.+)$/, 'Stopp $1'],
+                [/^Ordrenr: (.+)$/, 'Ordernr: $1'],
+                [/^Ordre #(\d+): (.+)$/, 'Order #$1: $2'],
+                [/^Status: (.+)$/, (_, status) => `Status: ${DRIVER_TRANSLATIONS[status]?.[0] || status}`],
                 [/^(\d+) af (\d+) kolli scannet$/, '$1 av $2 kolli skannade']
             ],
             pl: [
@@ -238,6 +248,10 @@ const I18n = {
                 [/^Aktiv Tur #(\d+) \((.+)\)$/, 'Aktywna trasa #$1 ($2)'],
                 [/^Plukliste · Tur #(\d+)$/, 'Lista kompletacji · Trasa #$1'],
                 [/^Stop (.+) · (.+)$/, 'Przystanek $1 · $2'],
+                [/^Stop (.+)$/, 'Przystanek $1'],
+                [/^Ordrenr: (.+)$/, 'Nr zamówienia: $1'],
+                [/^Ordre #(\d+): (.+)$/, 'Zamówienie #$1: $2'],
+                [/^Status: (.+)$/, (_, status) => `Status: ${DRIVER_TRANSLATIONS[status]?.[1] || status}`],
                 [/^(\d+) af (\d+) kolli scannet$/, 'Zeskanowano $1 z $2 paczek']
             ],
             ar: [
@@ -246,6 +260,10 @@ const I18n = {
                 [/^Aktiv Tur #(\d+) \((.+)\)$/, 'المسار النشط رقم $1 ($2)'],
                 [/^Plukliste · Tur #(\d+)$/, 'قائمة التجهيز · المسار رقم $1'],
                 [/^Stop (.+) · (.+)$/, 'المحطة $1 · $2'],
+                [/^Stop (.+)$/, 'المحطة $1'],
+                [/^Ordrenr: (.+)$/, 'رقم الطلب: $1'],
+                [/^Ordre #(\d+): (.+)$/, 'الطلب رقم $1: $2'],
+                [/^Status: (.+)$/, (_, status) => `الحالة: ${DRIVER_TRANSLATIONS[status]?.[2] || status}`],
                 [/^(\d+) af (\d+) kolli scannet$/, 'تم مسح $1 من $2 طرود']
             ]
         };
@@ -287,7 +305,10 @@ const I18n = {
         if (!SUPPORTED_FRONTEND_LANGUAGES.includes(language)) return;
         this.language = language;
         if (persist) localStorage.setItem('preferredLanguage', language);
-        if (selected) this.explicitSelection = true;
+        if (selected) {
+            this.explicitSelection = true;
+            localStorage.setItem('languageSelectionPending', 'true');
+        }
         document.documentElement.lang = language;
         document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
         document.title = this.translate(document.title);
@@ -314,10 +335,16 @@ window.changeLanguage = async language => {
         currentDriver.language = language;
         localStorage.setItem('currentDriver', JSON.stringify(currentDriver));
         I18n.explicitSelection = false;
+        localStorage.removeItem('languageSelectionPending');
     } catch (error) {
         alert(I18n.translate('Sprogindstillingen kunne ikke gemmes'));
     }
 };
+document.addEventListener('change', event => {
+    if (event.target.matches('[data-language-selector]')) {
+        window.changeLanguage(event.target.value);
+    }
+});
 window.alert = (function(originalAlert) {
     return function(message) {
         originalAlert(I18n.translate(message));

@@ -122,6 +122,7 @@
                 activeRoute = null;
                 I18n.setLanguage(data.driver.language || I18n.language);
                 I18n.explicitSelection = false;
+                localStorage.removeItem('languageSelectionPending');
 
                 localStorage.setItem(
                     'currentDriver',
