@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS drivers (
     phone VARCHAR(30),
     email VARCHAR(150),
     password_hash VARCHAR(255) NOT NULL,
+    language VARCHAR(5) NOT NULL DEFAULT 'da'
+        CHECK (language IN ('da', 'sv', 'pl', 'ar')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

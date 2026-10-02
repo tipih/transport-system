@@ -9,6 +9,8 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const pool = require('../db');
 const { createSession, destroySession } = require('../services/sessions');
+const { requireDriverSession } = require('../middleware/driverSession');
+const { isSupportedLanguage } = require('../utils/languages');
 const { parsePositiveInteger } = require('../utils/ids');
 
 const router = express.Router();
@@ -29,8 +31,14 @@ router.post('/api/auth/login', async (req, res, next) => {
     }
 
     try {
+        if (req.body.language && !isSupportedLanguage(req.body.language)) {
+            return res.status(400).json({
+                error: 'Unsupported language'
+            });
+        }
+
         const result = await pool.query(
-            `SELECT driver_id, first_name, last_name, password_hash
+            `SELECT driver_id, first_name, last_name, password_hash, language
              FROM drivers
              WHERE driver_id = $1`,
             [driverId]
@@ -47,6 +55,17 @@ router.post('/api/auth/login', async (req, res, next) => {
             });
         }
 
+        if (req.body.language) {
+            const languageResult = await pool.query(
+                `UPDATE drivers
+                 SET language = $1, updated_at = NOW()
+                 WHERE driver_id = $2
+                 RETURNING language`,
+                [req.body.language, driver.driver_id]
+            );
+            driver.language = languageResult.rows[0].language;
+        }
+
         const name = `${driver.first_name} ${driver.last_name}`;
         const sessionToken = createSession({ driver_id: driver.driver_id });
 
@@ -60,8 +79,40 @@ router.post('/api/auth/login', async (req, res, next) => {
             success: true,
             driver: {
                 driver_id: driver.driver_id,
-                name
+                name,
+                language: driver.language
             }
+        });
+    } catch (err) {
+        return next(err);
+    }
+});
+
+router.patch('/api/auth/language', requireDriverSession, async (req, res, next) => {
+    const language = req.body.language;
+    if (!isSupportedLanguage(language)) {
+        return res.status(400).json({
+            error: 'Unsupported language'
+        });
+    }
+
+    try {
+        const result = await pool.query(
+            `UPDATE drivers
+             SET language = $1, updated_at = NOW()
+             WHERE driver_id = $2
+             RETURNING language`,
+            [language, req.driverId]
+        );
+
+        if (!result.rowCount) {
+            return res.status(404).json({
+                error: 'Driver not found'
+            });
+        }
+
+        return res.status(200).json({
+            language: result.rows[0].language
         });
     } catch (err) {
         return next(err);
