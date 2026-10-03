@@ -83,6 +83,7 @@ const server = app.listen(
     }
 );
 
+// Stops accepting requests, closes PostgreSQL connections, and exits cleanly.
 async function shutdown(signal) {
     console.log(
         `${signal} modtaget. Backend lukkes.`

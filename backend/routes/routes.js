@@ -13,6 +13,7 @@ const { parsePositiveInteger } = require('../utils/ids');
 
 const router = express.Router();
 
+// Validates the requested driver and returns routes with effective progress status.
 async function getRoutesForDriver(req, res) {
     const driverId = parsePositiveInteger(
         req.params.driverId
@@ -72,12 +73,14 @@ async function getRoutesForDriver(req, res) {
     }
 }
 
+// Keeps the older /driver/:driverId route path as an alias for existing clients.
 router.get(
     '/api/routes/driver/:driverId',
     requireDriverSession,
     getRoutesForDriver
 );
 
+// Recommended session-protected endpoint for the authenticated driver's routes.
 router.get(
     '/api/routes/:driverId',
     requireDriverSession,
@@ -137,6 +140,7 @@ router.get('/api/Rute/Get', requireDriverSession, async (req, res) => {
     }
 });
 
+// Returns the authenticated driver's historic routes in the iPhone DTO shape.
 router.get(
     '/api/historicroute/GetHistoricRoutes',
     requireDriverSession,
@@ -187,6 +191,7 @@ router.get(
     }
 );
 
+// Returns the stops for one historic route after checking route ownership.
 router.get(
     '/api/historicroute/GetHistoricRouteDetails',
     requireDriverSession,

@@ -9,6 +9,17 @@
 const express = require('express');
 const path = require('path');
 const pool = require('../db');
+const {
+    hashDeliveryPhotoRequest,
+    hashDeliverySignatureRequest,
+    hashDeliveryEventRequest,
+    hashDeliveryCommentRequest,
+    hashPackageScanRequest,
+    hashUploadedFile,
+    isValidIdempotencyKey,
+    reserveIdempotencyKey,
+    saveIdempotencyResponse
+} = require('../services/idempotency');
 const { requireDriverSession } = require('../middleware/driverSession');
 const { getEffectiveRouteStatus } = require('../services/routeStatus');
 const { logDeliveryAction } = require('../services/auditLog');
@@ -74,6 +85,7 @@ const streetNames = [
     'Trekroner Centervej'
 ];
 
+// Loads ordered stops and their package, event, comment, and protected-media summaries.
 function selectStopsForRoute(routeId) {
     return pool.query(
         `SELECT
@@ -127,8 +139,9 @@ function selectStopsForRoute(routeId) {
     );
 }
 
-async function ensureDeliveryOwnership(req, res, deliveryId) {
-    const result = await pool.query(
+// Responds with 404/403 unless the signed-in driver owns the delivery's route.
+async function ensureDeliveryOwnership(req, res, deliveryId, db = pool) {
+    const result = await db.query(
         `SELECT r.driver_id
          FROM deliveries d
          JOIN routes r ON r.route_id = d.route_id
@@ -236,6 +249,7 @@ router.get(
     }
 );
 
+// Creates ten deterministic demo stops transactionally when a route has no stops.
 async function createDemoStops(routeId) {
     const client = await pool.connect();
 
@@ -325,6 +339,7 @@ async function createDemoStops(routeId) {
     }
 }
 
+// Returns session-owned stops and their delivery/package summary fields.
 router.get(
     '/api/routes/:routeId/stops',
     requireDriverSession,
@@ -406,12 +421,14 @@ async function selectPackagesForDelivery(deliveryId, db = pool) {
     return result.rows;
 }
 
+// Removes each temporary multipart file when a multi-file request is rejected.
 function removeUploadedFiles(files) {
     for (const file of files || []) {
         removeUploadedFile(file);
     }
 }
 
+// Stores one validated photo or signature from the iPhone-compatible upload shape.
 router.post(
     '/api/Pakke/UploadFile/',
     requireDriverSession,
@@ -472,6 +489,7 @@ router.post(
     }
 );
 
+// Records an SMS attempt for compatibility; it never contacts a provider.
 router.post(
     '/api/DeliveryHeader/SendSMSAndUpdate',
     requireDriverSession,
@@ -513,6 +531,7 @@ router.post(
     }
 );
 
+// Records an advisory-time update request as a simulation-only audit event.
 router.get(
     '/api/DeliveryHeader/UpdateAdviseringTime',
     requireDriverSession,
@@ -547,6 +566,7 @@ router.get(
     }
 );
 
+// Resolves a package barcode to the iPhone-compatible delivery DTO.
 router.get(
     '/api/delivery/getdelivery',
     requireDriverSession,
@@ -626,6 +646,7 @@ router.get(
     }
 );
 
+// Validates package measurements and stores them as an append-only audit record.
 router.put(
     '/api/Delivery/Update/',
     requireDriverSession,
@@ -704,6 +725,7 @@ router.put(
     }
 );
 
+// Returns the latest audit-backed header values for a package's delivery.
 router.get(
     '/api/DeliveryHeader/GetHeaderFromPakkeId',
     requireDriverSession,
@@ -781,6 +803,7 @@ router.get(
     }
 );
 
+// Stores supported hub status and customer remark values in audit metadata.
 router.post(
     '/api/DeliveryHeader/UpdateHubAndRemark',
     requireDriverSession,
@@ -856,6 +879,7 @@ router.post(
     }
 );
 
+// Returns the authenticated driver's package checklist for one delivery.
 router.get(
     '/api/deliveries/:deliveryId/packages',
     requireDriverSession,
@@ -885,6 +909,7 @@ router.get(
     }
 );
 
+// Returns all packages on a route in descending stop order for warehouse loading.
 router.get(
     '/api/v2/plukliste/get',
     requireDriverSession,
@@ -975,6 +1000,7 @@ router.get(
     }
 );
 
+// Persists whether a driver hides details for one route-wide package row.
 router.get(
     '/api/v2/plukliste/updateshowdetails',
     requireDriverSession,
@@ -1037,6 +1063,7 @@ router.get(
     }
 );
 
+// Records that the authenticated driver closed the route-wide pick list.
 router.get(
     '/api/v2/plukliste/close',
     requireDriverSession,
@@ -1091,6 +1118,7 @@ router.get(
     }
 );
 
+// Returns whether the driver's route pick list has a recorded close event.
 router.get(
     '/api/v2/plukliste/getleveringsstatus',
     requireDriverSession,
@@ -1144,6 +1172,7 @@ router.get(
     }
 );
 
+// Validates and records one package status, including completion policy checks.
 router.post(
     '/api/v1/pakkestatus/insert',
     requireDriverSession,
@@ -1400,6 +1429,7 @@ router.post(
 );
 
 // Validates and records one package scan atomically with delivery status updates.
+// Validates a barcode against the selected driver, route, and delivery transactionally.
 router.post(
     '/api/deliveries/:deliveryId/packages/scan',
     requireDriverSession,
@@ -1414,6 +1444,8 @@ router.post(
         const barcode = String(
             req.body.barcode || ''
         ).trim();
+        const manuallyRegistered = req.body.manually_registered === true;
+        const idempotencyKey = String(req.get('Idempotency-Key') || '').trim();
 
         if (!deliveryId) {
             return res.status(400).json({
@@ -1437,10 +1469,47 @@ router.post(
             });
         }
 
+        if (idempotencyKey && !isValidIdempotencyKey(idempotencyKey)) {
+            return res.status(400).json({
+                valid: false,
+                error: 'Ugyldig Idempotency-Key'
+            });
+        }
+
+        const requestHash = idempotencyKey
+            ? hashPackageScanRequest({ deliveryId, routeId, barcode, manuallyRegistered })
+            : null;
+
         const client = await pool.connect();
 
         try {
             await client.query('BEGIN');
+
+            if (idempotencyKey) {
+                const reservation = await reserveIdempotencyKey(client, {
+                    driverId: scanDriverId,
+                    idempotencyKey,
+                    deliveryId,
+                    actionType: 'package-scan',
+                    requestHash
+                });
+
+                if (reservation.conflict || reservation.incomplete) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({
+                        valid: false,
+                        reason: 'IDEMPOTENCY_KEY_CONFLICT',
+                        error: reservation.conflict
+                            ? 'Idempotency-Key er allerede brugt til en anden scanning'
+                            : 'Scanningen behandles allerede'
+                    });
+                }
+
+                if (reservation.replay) {
+                    await client.query('ROLLBACK');
+                    return res.status(reservation.status).json(reservation.body);
+                }
+            }
 
             const deliveryResult = await client.query(
                 `SELECT
@@ -1538,9 +1607,13 @@ router.post(
                 `UPDATE delivery_packages
                  SET
                     status = 'SCANNED',
-                    scanned_at = NOW()
+                    scanned_at = COALESCE(scanned_at, NOW()),
+                    manually_checked_at = CASE
+                        WHEN $2 THEN COALESCE(manually_checked_at, NOW())
+                        ELSE manually_checked_at
+                    END
                  WHERE package_id = $1`,
-                [packageRow.package_id]
+                [packageRow.package_id, manuallyRegistered]
             );
 
             const packages = await selectPackagesForDelivery(deliveryId, client);
@@ -1583,19 +1656,31 @@ router.post(
                 deliveryId,
                 scanDriverId,
                 'PACKAGE_SCANNED',
-                { package_id: packageRow.package_id, barcode },
-                client
+                { package_id: packageRow.package_id, barcode, manually_registered: manuallyRegistered },
+                client,
+                { throwOnError: true }
             );
 
-            await client.query('COMMIT');
-
-            return res.status(200).json({
+            const responseBody = {
                 valid: true,
                 all_scanned: allScanned,
                 packages,
                 delivery_status: deliveryStatus,
                 route_status: routeStatus
-            });
+            };
+
+            if (idempotencyKey) {
+                await saveIdempotencyResponse(client, {
+                    driverId: scanDriverId,
+                    idempotencyKey,
+                    requestHash,
+                    status: 200,
+                    body: responseBody
+                });
+            }
+
+            await client.query('COMMIT');
+            return res.status(200).json(responseBody);
         } catch (err) {
             await client.query('ROLLBACK');
             console.error('Fejl ved pakkescanning:', err);
@@ -1610,6 +1695,7 @@ router.post(
     }
 );
 
+// Returns the local simulator's six delivery action definitions.
 router.get(
     '/api/v1/deliverystatus/get',
     requireDriverSession,
@@ -1618,8 +1704,10 @@ router.get(
     }
 );
 
+// Returns the event history for a delivery after checking session and ownership.
 router.get(
     '/api/deliveries/:deliveryId/events',
+    requireDriverSession,
     async (req, res) => {
         const deliveryId = parsePositiveInteger(
             req.params.deliveryId
@@ -1632,6 +1720,8 @@ router.get(
         }
 
         try {
+            if (!await ensureDeliveryOwnership(req, res, deliveryId)) return;
+
             const result = await pool.query(
                 `SELECT
                     event_id,
@@ -1657,15 +1747,15 @@ router.get(
     }
 );
 
+// Validates and idempotently stores a fixed event for a delivery owned by the session driver.
 router.post(
     '/api/deliveries/:deliveryId/events',
+    requireDriverSession,
     async (req, res) => {
         const deliveryId = parsePositiveInteger(
             req.params.deliveryId
         );
-        const driverId = req.body.driver_id
-            ? parsePositiveInteger(req.body.driver_id)
-            : null;
+        const idempotencyKey = String(req.get('Idempotency-Key') || '').trim();
         const eventText = String(
             req.body.event_text || ''
         ).trim();
@@ -1688,21 +1778,48 @@ router.post(
             });
         }
 
-        try {
-            const deliveryResult = await pool.query(
-                `SELECT delivery_id
-                 FROM deliveries
-                 WHERE delivery_id = $1`,
-                [deliveryId]
-            );
+        if (idempotencyKey && !isValidIdempotencyKey(idempotencyKey)) {
+            return res.status(400).json({ error: 'Ugyldig Idempotency-Key' });
+        }
 
-            if (deliveryResult.rowCount === 0) {
-                return res.status(404).json({
-                    error: 'Leveringen blev ikke fundet'
-                });
+        const requestHash = idempotencyKey
+            ? hashDeliveryEventRequest({ deliveryId, eventText })
+            : null;
+        const client = await pool.connect();
+
+        try {
+            await client.query('BEGIN');
+
+            if (!await ensureDeliveryOwnership(req, res, deliveryId, client)) {
+                await client.query('ROLLBACK');
+                return;
             }
 
-            const result = await pool.query(
+            if (idempotencyKey) {
+                const reservation = await reserveIdempotencyKey(client, {
+                    driverId: req.driverId,
+                    idempotencyKey,
+                    deliveryId,
+                    actionType: 'delivery-event',
+                    requestHash
+                });
+
+                if (reservation.conflict || reservation.incomplete) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({
+                        error: reservation.conflict
+                            ? 'Idempotency-Key er allerede brugt til en anden begivenhed'
+                            : 'Begivenheden behandles allerede'
+                    });
+                }
+
+                if (reservation.replay) {
+                    await client.query('ROLLBACK');
+                    return res.status(reservation.status).json(reservation.body);
+                }
+            }
+
+            const result = await client.query(
                 `INSERT INTO delivery_events (
                     delivery_id,
                     event_text,
@@ -1718,24 +1835,43 @@ router.post(
                 [
                     deliveryId,
                     eventText,
-                    driverId
+                    req.driverId
                 ]
             );
 
-            return res.status(201).json({
+            const responseBody = {
                 success: true,
                 event: result.rows[0]
-            });
+            };
+
+            if (idempotencyKey) {
+                await saveIdempotencyResponse(client, {
+                    driverId: req.driverId,
+                    idempotencyKey,
+                    requestHash,
+                    status: 201,
+                    body: responseBody
+                });
+            }
+
+            await client.query('COMMIT');
+            return res.status(201).json(responseBody);
         } catch (err) {
+            await client.query('ROLLBACK').catch(rollbackError => {
+                console.error('Fejl ved rollback af begivenhed:', rollbackError);
+            });
             console.error('Fejl ved oprettelse af begivenhed:', err);
             return res.status(500).json({
                 error: 'Kunne ikke gemme begivenhed',
                 details: err.message
             });
+        } finally {
+            client.release();
         }
     }
 );
 
+// Returns comments for a delivery after checking session ownership.
 router.get(
     '/api/deliveries/:deliveryId/comments',
     requireDriverSession,
@@ -1778,6 +1914,7 @@ router.get(
     }
 );
 
+// Stores a comment authored by the authenticated driver for an owned delivery.
 router.post(
     '/api/deliveries/:deliveryId/comments',
     requireDriverSession,
@@ -1785,6 +1922,7 @@ router.post(
         const deliveryId = parsePositiveInteger(
             req.params.deliveryId
         );
+        const idempotencyKey = String(req.get('Idempotency-Key') || '').trim();
         const driverId = req.driverId;
         const commentText = String(
             req.body.comment_text || ''
@@ -1802,10 +1940,48 @@ router.post(
             });
         }
 
-        try {
-            if (!await ensureDeliveryOwnership(req, res, deliveryId)) return;
+        if (idempotencyKey && !isValidIdempotencyKey(idempotencyKey)) {
+            return res.status(400).json({ error: 'Ugyldig Idempotency-Key' });
+        }
 
-            const result = await pool.query(
+        const requestHash = idempotencyKey
+            ? hashDeliveryCommentRequest({ deliveryId, commentText })
+            : null;
+        const client = await pool.connect();
+
+        try {
+            await client.query('BEGIN');
+
+            if (!await ensureDeliveryOwnership(req, res, deliveryId, client)) {
+                await client.query('ROLLBACK');
+                return;
+            }
+
+            if (idempotencyKey) {
+                const reservation = await reserveIdempotencyKey(client, {
+                    driverId,
+                    idempotencyKey,
+                    deliveryId,
+                    actionType: 'delivery-comment',
+                    requestHash
+                });
+
+                if (reservation.conflict || reservation.incomplete) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({
+                        error: reservation.conflict
+                            ? 'Idempotency-Key er allerede brugt til en anden kommentar'
+                            : 'Kommentaren behandles allerede'
+                    });
+                }
+
+                if (reservation.replay) {
+                    await client.query('ROLLBACK');
+                    return res.status(reservation.status).json(reservation.body);
+                }
+            }
+
+            const result = await client.query(
                 `INSERT INTO delivery_comments (
                     delivery_id,
                     comment_text,
@@ -1825,20 +2001,39 @@ router.post(
                 ]
             );
 
-            return res.status(201).json({
+            const responseBody = {
                 success: true,
                 comment: result.rows[0]
-            });
+            };
+
+            if (idempotencyKey) {
+                await saveIdempotencyResponse(client, {
+                    driverId,
+                    idempotencyKey,
+                    requestHash,
+                    status: 201,
+                    body: responseBody
+                });
+            }
+
+            await client.query('COMMIT');
+            return res.status(201).json(responseBody);
         } catch (err) {
+            await client.query('ROLLBACK').catch(rollbackError => {
+                console.error('Fejl ved rollback af kommentar:', rollbackError);
+            });
             console.error('Fejl ved oprettelse af kommentar:', err);
             return res.status(500).json({
                 error: 'Kunne ikke gemme kommentar',
                 details: err.message
             });
+        } finally {
+            client.release();
         }
     }
 );
 
+// Returns comments in the iPhone RouteComment DTO shape for an owned delivery.
 router.get(
     '/api/Rute/GetComments',
     requireDriverSession,
@@ -1879,6 +2074,7 @@ router.get(
     }
 );
 
+// Creates an owned delivery comment and returns the iPhone-compatible DTO.
 router.post(
     '/api/Rute/WriteComment',
     requireDriverSession,
@@ -1936,6 +2132,7 @@ router.post(
     }
 );
 
+// Validates and stores one signature image for a delivery owned by the driver.
 router.post(
     '/api/deliveries/:deliveryId/signature',
     requireDriverSession,
@@ -1944,6 +2141,7 @@ router.post(
         const deliveryId = parsePositiveInteger(
             req.params.deliveryId
         );
+        const idempotencyKey = String(req.get('Idempotency-Key') || '').trim();
 
         if (!deliveryId) {
             removeUploadedFile(req.file);
@@ -1951,6 +2149,11 @@ router.post(
             return res.status(400).json({
                 error: 'Ugyldigt leverings-ID'
             });
+        }
+
+        if (idempotencyKey && !isValidIdempotencyKey(idempotencyKey)) {
+            removeUploadedFile(req.file);
+            return res.status(400).json({ error: 'Ugyldig Idempotency-Key' });
         }
 
         if (!req.file) {
@@ -1969,9 +2172,58 @@ router.post(
         }
 
         const signaturePath = `/uploads/${req.file.filename}`;
+        let requestHash = null;
 
+        if (idempotencyKey) {
+            try {
+                requestHash = hashDeliverySignatureRequest({
+                    deliveryId,
+                    signatureHash: await hashUploadedFile(req.file.path)
+                });
+            } catch (err) {
+                removeUploadedFile(req.file);
+                console.error('Fejl ved fingerprint af idempotent underskrift:', err);
+                return res.status(500).json({ error: 'Underskrift kunne ikke forberedes' });
+            }
+        }
+
+        const client = await pool.connect();
         try {
-            const result = await pool.query(
+            await client.query('BEGIN');
+
+            if (!await ensureDeliveryOwnership(req, res, deliveryId, client)) {
+                await client.query('ROLLBACK');
+                removeUploadedFile(req.file);
+                return;
+            }
+
+            if (idempotencyKey) {
+                const reservation = await reserveIdempotencyKey(client, {
+                    driverId: req.driverId,
+                    idempotencyKey,
+                    deliveryId,
+                    actionType: 'delivery-signature',
+                    requestHash
+                });
+
+                if (reservation.conflict || reservation.incomplete) {
+                    await client.query('ROLLBACK');
+                    removeUploadedFile(req.file);
+                    return res.status(409).json({
+                        error: reservation.conflict
+                            ? 'Idempotency-Key er allerede brugt til en anden handling'
+                            : 'Handlingen behandles allerede'
+                    });
+                }
+
+                if (reservation.replay) {
+                    await client.query('ROLLBACK');
+                    removeUploadedFile(req.file);
+                    return res.status(reservation.status).json(reservation.body);
+                }
+            }
+
+            const result = await client.query(
                 `UPDATE deliveries
                  SET signature_url = $1
                  WHERE delivery_id = $2
@@ -1989,6 +2241,7 @@ router.post(
             );
 
             if (result.rowCount === 0) {
+                await client.query('ROLLBACK');
                 removeUploadedFile(req.file);
 
                 return res.status(404).json({
@@ -2000,15 +2253,33 @@ router.post(
                 deliveryId,
                 req.driverId,
                 'SIGNATURE_UPLOADED',
-                { filename: req.file.filename }
+                { filename: req.file.filename },
+                client,
+                { throwOnError: true }
             );
 
-            return res.status(200).json({
+            const responseBody = {
                 success: true,
                 signatureUrl: signaturePath,
                 delivery: result.rows[0]
-            });
+            };
+
+            if (idempotencyKey) {
+                await saveIdempotencyResponse(client, {
+                    driverId: req.driverId,
+                    idempotencyKey,
+                    requestHash,
+                    status: 200,
+                    body: responseBody
+                });
+            }
+
+            await client.query('COMMIT');
+            return res.status(200).json(responseBody);
         } catch (err) {
+            await client.query('ROLLBACK').catch(rollbackError => {
+                console.error('Fejl ved rollback af idempotent underskrift:', rollbackError);
+            });
             removeUploadedFile(req.file);
 
             console.error('Fejl ved gemning af underskrift:', err);
@@ -2017,10 +2288,13 @@ router.post(
                 error: 'Kunne ikke gemme underskrift',
                 details: err.message
             });
+        } finally {
+            client.release();
         }
     }
 );
 
+// Logs an SMS contact attempt for the driver UI without sending a real SMS.
 router.post(
     '/api/deliveries/:deliveryId/sms',
     async (req, res) => {
@@ -2077,6 +2351,7 @@ router.post(
     }
 );
 
+// Updates delivery status/photo atomically and replays idempotent photo requests.
 router.post(
     '/api/deliveries/:deliveryId/photo',
     requireDriverSession,
@@ -2085,6 +2360,7 @@ router.post(
         const deliveryId = parsePositiveInteger(
             req.params.deliveryId
         );
+        const idempotencyKey = String(req.get('Idempotency-Key') || '').trim();
         const requestedStatus = String(
             req.body.status || 'LEVERET'
         ).trim().toUpperCase();
@@ -2097,9 +2373,9 @@ router.post(
             });
         }
 
-        if (!await ensureDeliveryOwnership(req, res, deliveryId)) {
+        if (idempotencyKey && !isValidIdempotencyKey(idempotencyKey)) {
             removeUploadedFile(req.file);
-            return;
+            return res.status(400).json({ error: 'Ugyldig Idempotency-Key' });
         }
 
         if (!['LEVERET', 'VENTER', 'FOTO', 'ANNULLERET'].includes(requestedStatus)) {
@@ -2128,12 +2404,62 @@ router.post(
         const photoPath = ['LEVERET', 'FOTO'].includes(requestedStatus) && req.file
             ? `/uploads/${req.file.filename}`
             : null;
+        let requestHash = null;
 
+        if (idempotencyKey) {
+            try {
+                requestHash = hashDeliveryPhotoRequest({
+                    deliveryId,
+                    status: requestedStatus,
+                    photoHash: req.file ? await hashUploadedFile(req.file.path) : null
+                });
+            } catch (err) {
+                removeUploadedFile(req.file);
+                console.error('Fejl ved fingerprint af idempotent upload:', err);
+                return res.status(500).json({ error: 'Upload kunne ikke forberedes' });
+            }
+        }
+
+        const client = await pool.connect();
         try {
+            await client.query('BEGIN');
+
+            if (!await ensureDeliveryOwnership(req, res, deliveryId, client)) {
+                await client.query('ROLLBACK');
+                removeUploadedFile(req.file);
+                return;
+            }
+
+            if (idempotencyKey) {
+                const reservation = await reserveIdempotencyKey(client, {
+                    driverId: req.driverId,
+                    idempotencyKey,
+                    deliveryId,
+                    actionType: 'delivery-photo',
+                    requestHash
+                });
+
+                if (reservation.conflict || reservation.incomplete) {
+                    await client.query('ROLLBACK');
+                    removeUploadedFile(req.file);
+                    return res.status(409).json({
+                        error: reservation.conflict
+                            ? 'Idempotency-Key er allerede brugt til en anden handling'
+                            : 'Handlingen behandles allerede'
+                    });
+                }
+
+                if (reservation.replay) {
+                    await client.query('ROLLBACK');
+                    removeUploadedFile(req.file);
+                    return res.status(reservation.status).json(reservation.body);
+                }
+            }
+
             let result;
 
             if (photoPath && requestedStatus === 'FOTO') {
-                result = await pool.query(
+                result = await client.query(
                     `UPDATE deliveries
                      SET photo_url = $1
                      WHERE delivery_id = $2
@@ -2150,7 +2476,7 @@ router.post(
                     ]
                 );
             } else if (photoPath) {
-                result = await pool.query(
+                result = await client.query(
                     `UPDATE deliveries
                      SET
                         status = $1,
@@ -2170,7 +2496,7 @@ router.post(
                     ]
                 );
             } else if (requestedStatus === 'VENTER') {
-                result = await pool.query(
+                result = await client.query(
                     `UPDATE deliveries
                      SET
                         status = $1,
@@ -2189,7 +2515,7 @@ router.post(
                     ]
                 );
             } else {
-                result = await pool.query(
+                result = await client.query(
                     `UPDATE deliveries
                      SET status = $1
                      WHERE delivery_id = $2
@@ -2208,6 +2534,7 @@ router.post(
             }
 
             if (result.rowCount === 0) {
+                await client.query('ROLLBACK');
                 removeUploadedFile(req.file);
 
                 return res.status(404).json({
@@ -2216,7 +2543,7 @@ router.post(
             }
 
             const delivery = result.rows[0];
-            const routeResult = await pool.query(
+            const routeResult = await client.query(
                 `SELECT status
                  FROM routes
                  WHERE route_id = $1`,
@@ -2227,10 +2554,11 @@ router.post(
                 : 'PLANLAGT';
             const routeStatus = await getEffectiveRouteStatus(
                 delivery.route_id,
-                storedRouteStatus
+                storedRouteStatus,
+                client
             );
 
-            await pool.query(
+            await client.query(
                 `UPDATE routes
                  SET status = $1
                  WHERE route_id = $2`,
@@ -2238,24 +2566,42 @@ router.post(
             );
 
             if (['LEVERET', 'ANNULLERET'].includes(requestedStatus)) {
-                await revokeTrackingToken(deliveryId);
+                await revokeTrackingToken(deliveryId, client);
             }
 
             await logDeliveryAction(
                 deliveryId,
                 req.driverId,
                 'DELIVERY_STATUS_CHANGED',
-                { status: requestedStatus, photo_uploaded: Boolean(photoPath) }
+                { status: requestedStatus, photo_uploaded: Boolean(photoPath) },
+                client,
+                { throwOnError: true }
             );
 
-            return res.status(200).json({
+            const responseBody = {
                 success: true,
                 updatedRows: result.rowCount,
                 photoUrl: photoPath,
                 routeStatus,
                 delivery
-            });
+            };
+
+            if (idempotencyKey) {
+                await saveIdempotencyResponse(client, {
+                    driverId: req.driverId,
+                    idempotencyKey,
+                    requestHash,
+                    status: 200,
+                    body: responseBody
+                });
+            }
+
+            await client.query('COMMIT');
+            return res.status(200).json(responseBody);
         } catch (err) {
+            await client.query('ROLLBACK').catch(rollbackError => {
+                console.error('Fejl ved rollback af idempotent upload:', rollbackError);
+            });
             removeUploadedFile(req.file);
 
             console.error(
@@ -2267,6 +2613,8 @@ router.post(
                 error: 'Kunne ikke opdatere levering',
                 details: err.message
             });
+        } finally {
+            client.release();
         }
     }
 );

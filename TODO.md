@@ -3,63 +3,93 @@
 ## Offline Support (High Priority - Phase 1)
 
 ### Service Worker & Background Synchronization
-- [ ] Create `frontend/service-worker.js` to intercept all fetch requests
-- [ ] Implement Service Worker registration in `frontend/index.html`
-- [ ] Add `navigator.onLine` detection for offline/online state changes
-- [ ] Implement automatic synchronization when internet connectivity returns
+- [x] Cache same-origin app-shell GET requests in `frontend/service-worker.js`; leave API requests network-only
+- [x] Register the Service Worker from the driver app
+- [x] Detect `navigator.onLine` changes and show a translated offline header indicator
+- [x] Trigger supported-action synchronization on reconnect and authenticated app startup
 - [ ] Handle graceful degradation when offline (show "Lagret offline" messages)
+   - [x] Show a pending-sync message when a photo, signature, or scan is stored offline
 
 ### IndexedDB & Persistent Storage
-- [ ] Create `frontend/offline-db.js` module for IndexedDB operations
-- [ ] Store delivery stops in IndexedDB as backup (prevents loss on page reload)
-- [ ] Store delivery photos as blobs in IndexedDB when offline
-- [ ] Store signatures as PNG blobs in IndexedDB when offline
-- [ ] Store pending deliveries (marked as LEVERET) in offline queue
-- [ ] Store pending package scans in offline queue with barcode validation data
-- [ ] Store pending comments and events in offline queue
-- [ ] Implement queue deletion after successful server upload
+- [x] Create `frontend/offline-db.js` module for IndexedDB operations
+- [x] Cache each driver's route list in IndexedDB, partitioned by driver
+- [x] Store delivery stops in IndexedDB as backup (prevents loss on page reload)
+- [x] Store delivery photos as blobs in IndexedDB when offline
+- [x] Store signatures as PNG blobs in IndexedDB when offline
+- [x] Store pending delivery completion/reset (LEVERET/VENTER) in offline queue
+- [x] Store pending package scans in offline queue after cached-barcode validation
+- [x] Store pending comments and events in offline queue
+- [x] Store timestamped location samples in the driver-scoped offline queue
+- [x] Remove a supported queue item only after a successful 2xx response
 
 ### Offline Queue Management
-- [ ] Create `frontend/sync-manager.js` module for batch synchronization
-- [ ] Implement queue structure: { deliveryId, action, data, timestamp, retries }
-- [ ] Auto-retry failed uploads with exponential backoff (3-5 retries)
+- [x] Add driver-scoped IndexedDB pending-action storage with Blob payload support
+- [x] Create `frontend/sync-manager.js` for sequential media/package/event/comment/status/location synchronization
+- [x] Implement queue structure with driver, delivery, action data, timestamp, and retry metadata
+- [x] Retry media/package network, 408, 429, and 5xx failures with exponential backoff (up to five retries)
 - [ ] Batch upload multiple deliveries in a single sync cycle
-- [ ] Handle partial sync failures (some items succeed, some fail)
-- [ ] Persist queue across browser sessions in IndexedDB
-- [ ] Clear completed items from queue after confirmation
+- [x] Keep remaining actions queued when a sync cycle fails partway through
+- [x] Persist queue across browser sessions in IndexedDB
+- [x] Clear supported completed items from queue after 2xx confirmation
 
 ### Frontend Integration (Minimal Changes)
 - [ ] Modify `frontend/app.js` to catch network errors and queue data offline
-  - `markDeliveredOnly()` → catch errors → save to queue
-  - `markNotDelivered()` → catch errors → save to queue
-  - Location updates → catch errors → save to queue
-- [ ] Modify `frontend/scanner.js` to support offline package scans
-  - Cache package list in IndexedDB on load
-  - Store manual offline checks in persistent queue
-  - Validate barcodes against cached package data when offline
+   - [x] Camera photo upload → persist the selected file on offline/network failure
+   - [x] Signature canvas upload → persist the PNG Blob on offline/network failure
+   - [x] Comment and fixed-event writes → persist text and idempotency key on offline/network failure
+   - [x] `markDeliveredOnly()` and `markNotDelivered()` → queue completion/reset
+   - [x] Location updates → preserve capture time and key on offline/network/transient failure
+- [x] Modify `frontend/scanner.js` to support offline package scans
+   - [x] Cache package list in IndexedDB on load
+   - [x] Persist manual offline checks in IndexedDB, partitioned by driver and delivery
+   - [x] Validate barcode scans against cached package data when offline
+   - [x] Queue barcode scans and explicit manual checks for server validation on reconnect
 - [ ] Add user feedback for offline state
-  - Show "🔴 Offline" indicator in header when `navigator.onLine = false`
-  - Show "⏳ Synkronisering..." when batch upload is in progress
-  - Show "✓ Synkroniseret" after successful upload
+   - [x] Show an offline indicator in the header when `navigator.onLine = false`
+   - [x] Show translated pending-sync messages when media, scans, comments, or events are queued
+   - [x] Show "Synkroniserer..." while supported actions are syncing
+   - [x] Show "Synkroniseret" after queued media/scans sync successfully
 - [ ] Update delivery action checklist to work offline
-  - Photo upload → can take photo, stored locally if offline
-  - Signature → can draw, stored locally if offline
-  - Package scan → can use manual mode if camera fails
+   - [x] Photo upload → can take photo, stored locally if offline
+   - [x] Signature → can draw, stored locally if offline
+   - [x] Package scan → validate cached barcode or queue explicit manual check offline
 
 ### Backend API Changes (Minimal)
 - [ ] Add optional `offline_queue_id` to delivery completion requests
   - Helps track which offline items were synced
 - [ ] Implement idempotency keys on POST endpoints (prevent duplicate uploads)
+   - [x] Make delivery photo/status requests idempotent by driver and key, with payload conflict rejection
+   - [x] Make signature uploads idempotent by driver and key, with payload conflict rejection
+   - [x] Make package scans idempotent by driver and key, including manual intent
+   - [x] Make fixed events and comments idempotent by driver and key
+   - [x] Make location samples idempotent by session driver/key with payload conflicts and route ownership checks
 - [ ] Return sync-success metadata to frontend after batch uploads
 - [ ] Handle out-of-order updates (don't overwrite newer delivery status with older)
 
 ### Testing & Validation
 - [ ] Test complete offline workflow: take photo → mark delivered → no internet → sync when online
-- [ ] Test browser reload while offline (data should persist)
+- [x] Test browser reload while offline (data should persist)
+- [x] Test that the app shell reloads while offline
+- [x] Test that package lists and manual checks survive an ordinary browser reload
+- [x] Test route and stop cache fallback after reload when API calls fail
+- [x] Test queued Blob persistence and driver isolation across reload
+- [x] Test offline signature capture, persistence, and queued replay with its original key
+- [x] Test cached barcode/manual package queueing and sync key/manual-intent preservation
+- [x] Test event/comment offline queueing and same-key replay
+- [x] Test camera photo queueing on offline/network failure; HTTP errors are not queued
+- [x] Test same-key replay, payload conflicts, and driver-scoped idempotency
+- [x] Integration-test the photo endpoint on disposable PostgreSQL: replay, 409 conflict, one audit row, one upload file
+- [x] Integration-test the signature endpoint on disposable PostgreSQL: replay, 409 conflict, one audit row, one upload file
+- [x] Integration-test package scan replay, changed-barcode conflict, and manual registration on disposable PostgreSQL
+- [x] Integration-test event/comment replay, changed-text conflict, session author, and 401/403 access on disposable PostgreSQL
+- [x] Run `init.sql` on fresh PostgreSQL and verify seeded counts (3 drivers, 30 routes, 900 stops, 2700 packages)
+- [x] Test location IndexedDB persistence across reload, driver isolation, and original-key/timestamp replay
+- [x] Test location failure retention and driver switching during geolocation
+- [x] Integration-test location replay/conflicts, concurrent deduplication, timestamp ordering, and 401/403 access on disposable PostgreSQL
 - [ ] Test network interruption mid-upload (queue should survive)
-- [ ] Test re-connection and automatic sync trigger
+- [x] Test re-connection and automatic queued-action sync trigger
 - [ ] Test concurrent offline actions (multiple deliveries marked offline)
-- [ ] Test sync failure and retry behavior
+- [x] Test transient photo sync failure and retry behavior
 - [ ] Test with varying network speeds (slow 3G, no signal zones)
 
 ---
@@ -155,95 +185,25 @@
 - [x] Move development credentials and database passwords from `docker-compose.yml` to environment files or secrets.
 - [x] Protect uploaded delivery images from public access.
 - [ ] Add CI checks for JavaScript syntax, backend tests, and Docker builds.
+- [x] Fix the demo delivery seed in `init.sql`; include the seeded customer phone column.
 
-## Architecture Notes: Offline Support Implementation
+## Offline Architecture Notes
 
-### Current State (Limitations)
-- ✅ **Works offline:** View cached stops, take photos, draw signatures, manual package checks
-- ❌ **Doesn't work offline:** Upload photos, mark deliveries, validate packages, comments/events
-- ❌ **Data persistence:** Browser reload while offline loses all local changes
-- ❌ **Auto-sync:** No automatic synchronization when internet returns
+### Implemented and tested
+- The Service Worker caches only the versioned same-origin app shell. API requests, cross-origin requests, and non-GET requests are network-only; there are no fake success responses or background uploads after the browser closes.
+- IndexedDB schema version 3 stores per-driver route lists, route stops, package lists, manual package checks, and Blob-capable pending actions.
+- Route/stop/package reads fall back to IndexedDB on network failure or HTTP 5xx. HTTP 401 never uses stale data and instead expires the driver session.
+- Manual package checks survive reload as non-authoritative local state; successful replay validates package/route ownership and records the manual-check flag.
+- Camera photos and canvas signatures are queued with stable UUID keys; cached barcode/manual checks, events, and comments are queued with their action-specific payloads and keys.
+- Media, package-scan, event, and comment replay starts on authenticated app startup and reconnect. It is sequential, deletes an action only after endpoint success, retains 401/permanent 4xx failures, and retries network/408/429/5xx failures with exponential backoff.
+- Backend photo, signature, package-scan, event, and comment idempotency were integration-tested against disposable PostgreSQL with migration 005; payload conflicts returned 409 and session ownership was verified.
 
-### Why Service Worker is Needed
-A Service Worker is a background JavaScript process that:
-1. **Intercepts all fetch() requests** from the app
-2. **Transparently stores data** in IndexedDB when offline
-3. **Returns fake success responses** so UI doesn't break
-4. **Automatically syncs** when internet reconnects
-5. **Works even when browser is closed** (background sync)
-
-### Architecture After Implementation
-```
-Frontend (app.js)
-    ↓ fetch('/api/deliveries/42/photo')
-Service Worker (service-worker.js)
-    ├─ Online? → Send to backend ✓
-    └─ Offline? → Store in IndexedDB, return fake 200 ✓
-IndexedDB (offline-db.js)
-    ├─ Photos (blobs)
-    ├─ Signatures (PNG blobs)
-    ├─ Pending deliveries (status changes)
-    ├─ Package scans (barcodes)
-    └─ Comments/events (text)
-Sync Manager (sync-manager.js)
-    └─ When online: Batch upload all pending items to backend
-```
-
-### Files to Create (No Existing Code Needs Deletion)
-1. **`frontend/service-worker.js`** (~200 lines)
-   - Fetch event listener
-   - Online/offline detection
-   - Queue storage logic
-   - Background sync trigger
-
-2. **`frontend/offline-db.js`** (~150 lines)
-   - IndexedDB initialization
-   - CRUD operations for queue items
-   - Photo/signature blob storage
-   - Query pending uploads
-
-3. **`frontend/sync-manager.js`** (~100 lines)
-   - Batch upload orchestration
-   - Retry logic with exponential backoff
-   - Sync progress tracking
-   - Error handling and logging
-
-### Files to Modify (Minimal Changes)
-1. **`frontend/index.html`** (+5 lines)
-   - Add Service Worker registration script
-
-2. **`frontend/app.js`** (+50 lines)
-   - Wrap fetch() calls in try/catch
-   - Call `db.saveOfflineAction()` on error
-   - Show appropriate user feedback
-
-3. **`frontend/scanner.js`** (+20 lines)
-   - Support offline package validation
-   - Queue pending scans
-
-### No Backend Changes Required
-- ✅ Existing `/api/deliveries/:id/photo` endpoint works
-- ✅ Existing `/api/deliveries/:id/signature` endpoint works
-- ✅ Existing `/api/deliveries/:id/packages/scan` endpoint works
-- ✅ Existing `/api/deliveries/:id/events` endpoint works
-- ✅ Existing `/api/deliveries/:id/comments` endpoint works
-
-### Docker Setup (No Changes)
-- ✅ `docker-compose.yml` unchanged
-- ✅ Backend and database unchanged
-- ✅ Service Worker loaded directly by browser
-
-### Expected User Experience After Implementation
-1. Driver online: everything works normally
-2. Internet drops:
-   - Driver can still navigate, take photos, draw signatures
-   - Clicking "Levér ordre" shows: "✓ Lagret offline"
-   - Data stored in IndexedDB (survives browser reload)
-3. Internet returns:
-   - Service Worker automatically starts uploading
-   - Header shows: "⏳ Synkronisering..."
-   - After completion: "✓ Synkroniseret"
-4. Driver sees no confusion: system handles it transparently
+### Deployment and remaining work
+- Migration `backend/migrations/005_delivery_idempotency_keys.sql` is not applied to the running application database. Apply and retest it in the target environment before deploying media/package replay.
+- The full offline workflow is not complete: delivery completion/reset and location updates are not queued.
+- A fresh-database run of `init.sql` now succeeds and seeds 3 drivers, 30 routes, 900 stops, and 2700 packages.
+- Browser storage is not encrypted. Driver-scoped keys are an application-level separation, not a security boundary for a shared browser profile. Define managed-device and local-data retention/clearing policies before production use.
+- A full acceptance test must cover browser reload with the network removed, queued media/package replay against the deployed schema, interrupted uploads, multiple queued actions, authentication expiry, and permanent API errors.
 
 ---
 

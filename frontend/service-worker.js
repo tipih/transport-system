@@ -1,0 +1,64 @@
+const CACHE_NAME = 'transport-driver-shell-v15';
+const APP_SHELL_URLS = [
+    '/',
+    '/index.html',
+    '/styles.css?v=delivery-events-6',
+    '/i18n.js?v=frontend-i18n-9',
+    '/offline-db.js?v=offline-db-3',
+    '/state.js?v=frontend-state-1',
+    '/location.js?v=frontend-location-3',
+    '/sync-manager.js?v=sync-manager-7',
+    '/app.js?v=delivery-events-24',
+    '/scanner.js?v=frontend-scanner-4'
+];
+
+// Preloads the versioned driver shell before this worker becomes active.
+self.addEventListener('install', event => {
+    event.waitUntil(
+        caches.open(CACHE_NAME)
+            .then(cache => cache.addAll(APP_SHELL_URLS))
+            .then(() => self.skipWaiting())
+    );
+});
+
+// Removes older app-shell caches and takes control of existing same-origin tabs.
+self.addEventListener('activate', event => {
+    event.waitUntil(
+        caches.keys()
+            .then(cacheNames => Promise.all(
+                cacheNames
+                    .filter(cacheName => cacheName.startsWith('transport-driver-shell-') && cacheName !== CACHE_NAME)
+                    .map(cacheName => caches.delete(cacheName))
+            ))
+            .then(() => self.clients.claim())
+    );
+});
+
+// Serves same-origin GET assets from cache first while leaving API writes untouched.
+self.addEventListener('fetch', event => {
+    const request = event.request;
+    const requestUrl = new URL(request.url);
+
+    if (request.method !== 'GET' || requestUrl.origin !== self.location.origin || requestUrl.pathname.startsWith('/api/')) {
+        return;
+    }
+
+    event.respondWith((async () => {
+        const cache = await caches.open(CACHE_NAME);
+        const cachedResponse = await cache.match(request);
+        if (cachedResponse) return cachedResponse;
+
+        try {
+            const response = await fetch(request);
+            if (response.ok) {
+                await cache.put(request, response.clone());
+            }
+            return response;
+        } catch (error) {
+            const fallbackResponse = request.mode === 'navigate'
+                ? await cache.match('/index.html')
+                : null;
+            return fallbackResponse || Response.error();
+        }
+    })());
+});

@@ -26,6 +26,7 @@ async function requestWakeLock() {
     }
 }
 
+// Releases the screen wake lock when location tracking stops.
 function releaseWakeLock() {
     if (wakeLock) {
         wakeLock.release();
@@ -54,28 +55,90 @@ function requestCurrentPosition() {
     });
 }
 
+// Persists one timestamped location sample with the key used by its first request.
+async function enqueueLocationSample(driverId, sample, idempotencyKey) {
+    return OfflineDB.enqueueAction({
+        driverId,
+        actionType: 'driver-location',
+        idempotencyKey,
+        data: sample
+    });
+}
+
 // Gets the driver's position and sends it to the backend for the active route.
 async function updateLocation() {
     if (!currentDriver || locationRequestRunning) return;
+    const driverId = currentDriver.driver_id;
+    const routeId = activeRoute ? activeRoute.route_id : null;
     locationRequestRunning = true;
     setLocationStatus('Henter position...');
 
     try {
         const position = await requestCurrentPosition();
-        const routeId = activeRoute ? activeRoute.route_id : null;
-        const response = await fetch('/api/locations', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({
-                driver_id: currentDriver.driver_id,
-                route_id: routeId,
-                latitude: position.coords.latitude,
-                longitude: position.coords.longitude,
-                accuracy_m: position.coords.accuracy
-            })
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'Position kunne ikke gemmes');
+        if (String(currentDriver?.driver_id) !== String(driverId)) return;
+        const sample = {
+            route_id: routeId,
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracy_m: position.coords.accuracy,
+            recorded_at: new Date(position.timestamp).toISOString()
+        };
+        const idempotencyKey = crypto.randomUUID();
+        const queueSample = async () => {
+            await enqueueLocationSample(driverId, sample, idempotencyKey);
+            setLocationStatus('Position gemt offline og venter på synkronisering');
+        };
+
+        if (!navigator.onLine) {
+            try {
+                await queueSample();
+            } catch (queueError) {
+                console.error('Offlineposition kunne ikke gemmes:', queueError);
+                setLocationStatus('Position kunne ikke gemmes offline');
+            }
+            return;
+        }
+
+        let response;
+        try {
+            response = await fetch('/api/locations', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Idempotency-Key': idempotencyKey
+                },
+                body: JSON.stringify(sample)
+            });
+        } catch (networkError) {
+            try {
+                await queueSample();
+            } catch (queueError) {
+                console.error('Positionen kunne ikke gemmes i køen:', queueError);
+                setLocationStatus('Position kunne ikke gemmes offline');
+            }
+            return;
+        }
+
+        if (response.status === 401) {
+            handleSessionExpired();
+            return;
+        }
+        if (!response.ok) {
+            if (response.status === 408 || response.status === 429 || response.status >= 500) {
+                await queueSample();
+                return;
+            }
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.error || 'Position kunne ikke gemmes');
+        }
+
+        const data = await response.json().catch(() => null);
+        if (!data?.success) {
+            await queueSample();
+            return;
+        }
+
         const time = new Date().toLocaleTimeString('da-DK', {hour:'2-digit', minute:'2-digit'});
         const accuracy = Math.round(position.coords.accuracy);
         setLocationStatus('Position ' + time + ' (+/-' + accuracy + ' m)');

@@ -27,7 +27,7 @@ let pendingPicklistDamagePackage = null;
 // Tracks deliveries whose required packages have been scanned in this session.
 let scannedDeliveries = {};
 
-// Tracks package checks made while the browser is offline.
+// Mirrors offline package checks loaded from IndexedDB for the active view.
 let offlinePackageChecks = {};
 
 // Holds the active barcode camera stream, when one is running.

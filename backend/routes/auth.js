@@ -19,6 +19,7 @@ const { parsePositiveInteger } = require('../utils/ids');
 
 const router = express.Router();
 
+// Verifies a driver PIN, optionally saves locale, and issues an HttpOnly session cookie.
 router.post('/api/auth/login', loginRateLimit, async (req, res, next) => {
     const driverId = parsePositiveInteger(
         req.body.driver_id
@@ -92,6 +93,7 @@ router.post('/api/auth/login', loginRateLimit, async (req, res, next) => {
     }
 });
 
+// Saves one supported language preference for the authenticated driver.
 router.patch(
     '/api/auth/language',
     requireDriverSession,

@@ -20,7 +20,17 @@ async function showPackageScan(deliveryId) {
 
     try {
         const packages = await getPackages(deliveryId);
-        renderPackageScan(stop, packages, '');
+        const savedChecks = await OfflineDB.getManualChecks(currentDriver.driver_id, deliveryId)
+            .catch(error => {
+                console.warn('Offline package checks could not be loaded:', error);
+                return {};
+            });
+        offlinePackageChecks[deliveryId] = {
+            ...savedChecks,
+            ...(offlinePackageChecks[deliveryId] || {})
+        };
+        const hasOfflineChecks = Object.keys(offlinePackageChecks[deliveryId]).length > 0;
+        renderPackageScan(stop, packages, hasOfflineChecks ? 'Pakke markeret manuelt offline' : '');
     } catch (err) {
         console.error(err);
         container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af pakker</p><button class="btn btn-back" onclick="showDeliveryActions(${deliveryId})">‹</button></div>`;
@@ -79,7 +89,37 @@ function renderPackageScan(stop, packages, message, isError = false, foundBarcod
     scanInput.focus();
 }
 
-// Sends a scanned package barcode to the backend for validation.
+// Persists one validated cached-package action and its local pending check.
+async function enqueueOfflinePackageScan(stop, packageItem, manuallyRegistered, idempotencyKey) {
+    if (!currentDriver) throw new Error('Chaufføren er ikke logget ind');
+
+    const deliveryId = stop.delivery_id || stop.id;
+    const actionId = await OfflineDB.enqueueAction({
+        driverId: currentDriver.driver_id,
+        deliveryId,
+        actionType: 'package-scan',
+        idempotencyKey,
+        data: {
+            barcode: packageItem.barcode,
+            packageId: packageItem.package_id,
+            routeId: activeRoute ? activeRoute.route_id : null,
+            manuallyRegistered
+        }
+    });
+
+    try {
+        await OfflineDB.saveManualCheck(currentDriver.driver_id, deliveryId, packageItem.package_id);
+    } catch (error) {
+        await OfflineDB.removePendingAction(currentDriver.driver_id, actionId);
+        throw error;
+    }
+
+    offlinePackageChecks[deliveryId] = offlinePackageChecks[deliveryId] || {};
+    offlinePackageChecks[deliveryId][packageItem.package_id] = true;
+    return actionId;
+}
+
+// Validates a scanned barcode online or against cached packages before queueing offline.
 async function scanPackage(deliveryId, scannedBarcode = null) {
     const input = document.getElementById(`scanInput-${deliveryId}`);
     const barcode = scannedBarcode || (input ? input.value.trim() : '');
@@ -87,15 +127,52 @@ async function scanPackage(deliveryId, scannedBarcode = null) {
     if (!barcode || !stop) return;
 
     stopPackageCameraScan();
+    const idempotencyKey = crypto.randomUUID();
+
+    if (!navigator.onLine) {
+        let packages;
+        try {
+            packages = await getPackages(deliveryId);
+        } catch (error) {
+            console.error('Cached package list is unavailable:', error);
+            renderPackageScan(stop, [], 'Kunne ikke hente pakker', true, barcode);
+            return;
+        }
+
+        const packageItem = packages.find(item => String(item.barcode) === barcode);
+        if (!packageItem) {
+            renderPackageScan(stop, packages, 'Forkert pakke', true, barcode);
+            return;
+        }
+        if (
+            String(packageItem.status).toUpperCase() === 'SCANNED' ||
+            offlinePackageChecks[deliveryId]?.[packageItem.package_id]
+        ) {
+            renderPackageScan(stop, packages, 'Pakken er allerede scannet', true, barcode);
+            return;
+        }
+
+        try {
+            await enqueueOfflinePackageScan(stop, packageItem, false, idempotencyKey);
+            renderPackageScan(stop, packages, 'Pakke gemt offline og venter på synkronisering', false, barcode);
+        } catch (error) {
+            console.error('Offline package scan could not be saved:', error);
+            renderPackageScan(stop, packages, 'Offline-scanning kunne ikke gemmes', true, barcode);
+        }
+        return;
+    }
 
     try {
         const res = await fetch(`/api/deliveries/${deliveryId}/packages/scan`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'Idempotency-Key': idempotencyKey
+            },
             body: JSON.stringify({
                 barcode,
                 route_id: activeRoute ? activeRoute.route_id : null,
-                driver_id: currentDriver ? currentDriver.driver_id : null
+                manually_registered: false
             })
         });
         const data = await res.json();
@@ -107,15 +184,47 @@ async function scanPackage(deliveryId, scannedBarcode = null) {
 
         if (data.all_scanned) {
             scannedDeliveries[deliveryId] = true;
+            delete offlinePackageChecks[deliveryId];
+            await OfflineDB.clearManualChecks(currentDriver.driver_id, deliveryId)
+                .catch(error => console.warn('Confirmed offline package checks could not be cleared:', error));
             if (activeRoute) await loadStops(activeRoute.route_id);
             showDeliveryActions(deliveryId);
             return;
         }
 
-        renderPackageScan(stop, data.packages, 'Pakke scannet', false, barcode);
-    } catch (err) {
-        console.error(err);
-        renderPackageScan(stop, await getPackages(deliveryId), 'Netværksfejl ved scanning', true, barcode);
+        const updatedPackages = Array.isArray(data.packages) ? data.packages : await getPackages(deliveryId);
+        const confirmedPackageIds = updatedPackages
+            .filter(item => String(item.status).toUpperCase() === 'SCANNED')
+            .map(item => item.package_id);
+        for (const confirmedPackageId of confirmedPackageIds) {
+            if (offlinePackageChecks[deliveryId]) delete offlinePackageChecks[deliveryId][confirmedPackageId];
+            await OfflineDB.clearManualCheck(currentDriver.driver_id, deliveryId, confirmedPackageId)
+                .catch(error => console.warn('Confirmed offline package check could not be cleared:', error));
+        }
+        renderPackageScan(stop, updatedPackages, 'Pakke scannet', false, barcode);
+    } catch (error) {
+        console.error(error);
+        let packages;
+        try {
+            packages = await getPackages(deliveryId);
+        } catch (cacheError) {
+            console.error('Cached package list is unavailable:', cacheError);
+            renderPackageScan(stop, [], 'Kunne ikke hente pakker', true, barcode);
+            return;
+        }
+
+        try {
+            const packageItem = packages.find(item => String(item.barcode) === barcode);
+            if (!packageItem) {
+                renderPackageScan(stop, packages, 'Forkert pakke', true, barcode);
+                return;
+            }
+            await enqueueOfflinePackageScan(stop, packageItem, false, idempotencyKey);
+            renderPackageScan(stop, packages, 'Pakke gemt offline og venter på synkronisering', false, barcode);
+        } catch (queueError) {
+            console.error('Offline package scan could not be saved:', queueError);
+            renderPackageScan(stop, packages, 'Offline-scanning kunne ikke gemmes', true, barcode);
+        }
     }
 }
 
@@ -220,30 +329,79 @@ function closePackageScan(deliveryId) {
 
 // Loads packages for a delivery.
 async function getPackages(deliveryId) {
-    const res = await fetch(`/api/deliveries/${deliveryId}/packages`);
-    if (!res.ok) return [];
-    return res.json();
+    const driverId = currentDriver && currentDriver.driver_id;
+    let response;
+
+    try {
+        response = await fetch(`/api/deliveries/${deliveryId}/packages`);
+        if (response.status === 401) {
+            handleSessionExpired();
+            throw new Error('Sessionen er udløbet');
+        }
+        if (!response.ok) throw new Error('Kunne ikke hente pakker');
+
+        const packages = await response.json();
+        try {
+            await OfflineDB.savePackages(driverId, deliveryId, packages);
+        } catch (storageError) {
+            console.warn('Package list could not be cached offline:', storageError);
+        }
+        return packages;
+    } catch (error) {
+        if (response && response.status < 500) throw error;
+        if (!driverId) throw error;
+
+        try {
+            const cachedPackages = await OfflineDB.getPackages(driverId, deliveryId);
+            if (cachedPackages !== null) return cachedPackages;
+        } catch (storageError) {
+            console.warn('Cached package list could not be loaded:', storageError);
+        }
+
+        throw error;
+    }
 }
 
 // Allows offline manual package checking when the browser is offline.
 async function manualCheckPackage(deliveryId, packageId) {
     if (navigator.onLine) return;
-    offlinePackageChecks[deliveryId] = offlinePackageChecks[deliveryId] || {};
-    offlinePackageChecks[deliveryId][packageId] = true;
 
-    const packages = await getPackages(deliveryId);
-    const allChecked = packages.every(item => (
+    const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+    if (!stop || !currentDriver) return;
+
+    let packages;
+    try {
+        packages = await getPackages(deliveryId);
+    } catch (error) {
+        console.error('Cached package list is unavailable:', error);
+        renderPackageScan(stop, [], 'Fejl ved indlæsning af pakker', true);
+        return;
+    }
+
+    const packageExists = packages.some(item => String(item.package_id) === String(packageId));
+    if (!packageExists) return;
+
+    const packageItem = packages.find(item => String(item.package_id) === String(packageId));
+    if (!packageItem || String(packageItem.status).toUpperCase() === 'SCANNED') return;
+
+    try {
+        await enqueueOfflinePackageScan(stop, packageItem, true, crypto.randomUUID());
+    } catch (error) {
+        console.error('Offline package check could not be saved:', error);
+        renderPackageScan(stop, packages, 'Offline-markering kunne ikke gemmes', true);
+        return;
+    }
+
+    const allChecked = packages.length > 0 && packages.every(item => (
         String(item.status).toUpperCase() === 'SCANNED' ||
         Boolean(offlinePackageChecks[deliveryId][item.package_id])
     ));
 
     if (allChecked) {
-        scannedDeliveries[deliveryId] = true;
         showDeliveryActions(deliveryId);
         return;
     }
 
-    const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
     renderPackageScan(stop, packages, 'Pakke markeret manuelt offline');
 }
 

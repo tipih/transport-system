@@ -46,6 +46,50 @@ CREATE TABLE IF NOT EXISTS deliveries (
     signature_url TEXT
 );
 
+CREATE TABLE IF NOT EXISTS driver_locations (
+    location_id BIGSERIAL PRIMARY KEY,
+    driver_id INT NOT NULL REFERENCES drivers(driver_id) ON DELETE CASCADE,
+    route_id INT REFERENCES routes(route_id) ON DELETE SET NULL,
+    latitude DOUBLE PRECISION NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+    longitude DOUBLE PRECISION NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+    accuracy_m DOUBLE PRECISION CHECK (accuracy_m IS NULL OR accuracy_m >= 0),
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    idempotency_key UUID,
+    request_hash CHAR(64)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS driver_locations_driver_idempotency_key_idx
+    ON driver_locations (driver_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_driver_locations_driver_time
+    ON driver_locations (driver_id, recorded_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_driver_locations_route_time
+    ON driver_locations (route_id, recorded_at DESC);
+
+CREATE TABLE IF NOT EXISTS driver_locations (
+    location_id BIGSERIAL PRIMARY KEY,
+    driver_id INT NOT NULL REFERENCES drivers(driver_id) ON DELETE CASCADE,
+    route_id INT REFERENCES routes(route_id) ON DELETE SET NULL,
+    latitude DOUBLE PRECISION NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+    longitude DOUBLE PRECISION NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+    accuracy_m DOUBLE PRECISION CHECK (accuracy_m IS NULL OR accuracy_m >= 0),
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    idempotency_key UUID,
+    request_hash CHAR(64)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS driver_locations_driver_idempotency_key_idx
+    ON driver_locations (driver_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_driver_locations_driver_time
+    ON driver_locations (driver_id, recorded_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_driver_locations_route_time
+    ON driver_locations (route_id, recorded_at DESC);
+
 CREATE TABLE IF NOT EXISTS delivery_events (
     event_id SERIAL PRIMARY KEY,
     delivery_id INT REFERENCES deliveries(delivery_id) ON DELETE CASCADE,
@@ -130,7 +174,7 @@ BEGIN
 
             -- Opret 30 stop pr. tur
             FOR s IN 1..30 LOOP
-                INSERT INTO deliveries (route_id, stop_order, customer_name, address, postal_code, city, packages_count, weight_kg, volume_m3, contents, estimated_arrival, status)
+                INSERT INTO deliveries (route_id, stop_order, customer_name, customer_phone, address, postal_code, city, packages_count, weight_kg, volume_m3, contents, estimated_arrival, status)
                 VALUES (
                     r_id, 
                     s, 

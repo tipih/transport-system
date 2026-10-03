@@ -145,7 +145,7 @@
   <div class="meta">
     <div><strong>Scope:</strong> Current simulator architecture and production integration requirements inferred from the iPhone client.</div>
     <div><strong>Production status:</strong> The real API implementation and server-side security controls have not been reviewed.</div>
-    <div><strong>Prepared:</strong> 2026-10-02</div>
+    <div><strong>Prepared:</strong> 2026-10-03</div>
   </div>
 </div>
 
@@ -271,6 +271,134 @@ server-side adapter in the production request path.
       (excluded from Git). Demo driver PIN hashes are seeded by <code>init.sql</code> and
       must not be reused in production.</li>
 </ul>
+
+<h3>Offline browser architecture (implemented subset)</h3>
+<p>
+Offline data is split between the Service Worker's static application cache and the
+application's IndexedDB database. The worker makes the interface loadable offline;
+it does <strong>not</strong> cache API responses or turn failed writes into fake success.
+The app explicitly stores selected read data and pending photo/signature/package-scan/event/comment writes in IndexedDB.
+</p>
+
+<table>
+  <tr><th>Browser layer</th><th>Lifecycle and behavior</th><th>Boundary</th></tr>
+  <tr>
+    <td><code>service-worker.js</code></td>
+    <td><code>install</code> precaches the versioned driver shell. <code>activate</code>
+        removes older <code>transport-driver-shell-*</code> caches and claims clients.
+        <code>fetch</code> serves cached same-origin GET assets first, caches successful
+        same-origin GET misses, and falls back to cached <code>index.html</code> for an
+        offline navigation.</td>
+    <td>Only same-origin GETs. <code>/api/*</code>, cross-origin requests, and non-GET
+        requests bypass the worker. No synthetic 200 API responses.</td>
+  </tr>
+  <tr>
+    <td><code>OfflineDB</code> / IndexedDB</td>
+    <td>Database <code>transport-driver-offline</code>, schema version 3. Stores cached
+        driver data and durable pending writes; the migration adds stores without
+        deleting older package/check records.</td>
+    <td>Browser-profile storage, not encrypted storage or a security boundary.</td>
+  </tr>
+  <tr>
+    <td><code>SyncManager</code></td>
+    <td>Starts after authenticated app startup and on the browser <code>online</code>
+        event. It serially replays photo/signature/package-scan/event/comment actions, reports progress, and preserves the
+        queue unless the API confirms success.</td>
+      <td>Photo, signature, package scan, fixed event, and comment actions are supported. Other action types stop
+        the queue without being discarded.</td>
+  </tr>
+</table>
+
+<h4>IndexedDB stores and keys</h4>
+<table>
+  <tr><th>Object store</th><th>Primary key</th><th>Stored data</th></tr>
+  <tr><td><code>routeLists</code></td><td>driver ID</td><td>Last route-stop response for one driver.</td></tr>
+  <tr><td><code>routeStops</code></td><td>driver ID + route ID</td><td>Last stop list for one driver's route.</td></tr>
+  <tr><td><code>packageLists</code></td><td>driver ID + delivery ID</td><td>Last known physical package list.</td></tr>
+  <tr><td><code>manualPackageChecks</code></td><td>driver ID + delivery ID</td><td>Package IDs marked manually while pending; they remain non-authoritative until server replay.</td></tr>
+  <tr><td><code>pendingActions</code></td><td>random action ID</td><td>Driver/delivery IDs, action type, idempotency key, media Blob or package/event/comment JSON payload, creation time, retry count, and last error. Indexed by driver and creation time.</td></tr>
+</table>
+
+<h4>OfflineDB function responsibilities</h4>
+<ul>
+  <li><code>openDatabase</code> creates/upgrades the versioned schema and closes old connections on version changes.</li>
+  <li><code>readRecord</code> and <code>writeRecord</code> wrap IndexedDB transactions and propagate request/transaction failures.</li>
+  <li><code>saveRoutes</code>/<code>getRoutes</code>, <code>saveStops</code>/<code>getStops</code>, and <code>savePackages</code>/<code>getPackages</code> persist per-driver read caches.</li>
+  <li><code>saveManualCheck</code>, <code>getManualChecks</code>, <code>clearManualCheck</code>, and <code>clearManualChecks</code> manage local package-check state.</li>
+  <li><code>enqueueAction</code> validates and persists a Blob-capable pending action; <code>getPendingActions</code> returns one driver's actions in creation order.</li>
+  <li><code>removePendingAction</code> checks driver ownership before deleting. <code>incrementPendingActionRetry</code> records retry count and a bounded error description.</li>
+</ul>
+
+<h4>Offline action replay and idempotency</h4>
+<ol>
+  <li>The camera and signature-canvas handlers create UUID idempotency keys before their first upload and send them in <code>Idempotency-Key</code>.</li>
+  <li>If the browser is offline or fetch loses its response, the same photo/signature Blob and key are stored in <code>pendingActions</code>; the UI reports that it is waiting and does not claim the upload succeeded.</li>
+  <li>Offline barcode scans are checked against the cached package list before queueing. A manual check carries <code>manually_registered=true</code>; neither local check is authoritative before server confirmation.</li>
+  <li>Event/comment text is queued with an idempotency key and no client-supplied author; backend author identity comes from the authenticated session.</li>
+  <li>Delivery completion/reset is queued as <code>LEVERET</code>/<code>VENTER</code>; GPS samples retain their original UUID, route, coordinates, accuracy, and capture timestamp.</li>
+  <li><code>syncPendingActions</code> submits multipart photo/signature data or JSON barcode/route/manual, event, comment, status, and location data sequentially. A confirmed success response removes that queue item, updates cached package state when applicable, and refreshes delivery views only for delivery actions.</li>
+  <li>A 401 preserves the queue and requires login. Network errors, 408, 429, and 5xx preserve it and use exponential backoff, capped at five retries. Other 4xx responses stay queued and stop the current pass.</li>
+</ol>
+<p>
+The backend photo/status, signature, package-scan, event, and comment handlers reserve
+<code>(driver_id, idempotency_key)</code> in <code>delivery_idempotency_keys</code>.
+Their request fingerprints bind action type, delivery ID, and SHA-256 of the
+upload; photo/status also binds status, while scans bind route ID, barcode, and
+manual intent and text actions bind normalized text. Delivery/package state, route status,
+tracking-token revocation where applicable, audit row, and replayable response
+are committed in one transaction. The same key and payload replays the stored
+response; a changed payload with the same key returns 409. Apply migration
+<code>backend/migrations/005_delivery_idempotency_keys.sql</code> before deploying
+this backend behavior; migrations are not auto-applied by Docker startup.
+</p>
+<p>
+Browser location writes and latest-position reads require the driver's session.
+Writes derive driver identity from the session and validate route ownership.
+Migration <code>006_driver_location_idempotency.sql</code> adds location key/hash
+columns and a partial unique driver/key index. Identical keyed samples replay
+the original location; changed payloads return 409. Latest reads order by capture
+time so delayed offline points do not replace newer observations. The separate
+token-protected Traccar endpoint is unchanged. Neither migration 005 nor 006 has
+been applied to the running application database.
+</p>
+<p>
+Focused location tests passed on disposable PostgreSQL for session identity,
+route ownership, replay/conflicts, concurrent deduplication, capture timestamps,
+latest ordering, and 401/403 access. A browser test verified actual IndexedDB
+reload persistence, driver isolation, and original-key/timestamp replay. Failure
+checks retained queued points on auth, conflict, server, and invalid-success responses.
+</p>
+<p>
+Integration tests used disposable PostgreSQL databases with migration 005. Photo
+and signature uploads replayed 200 with the same media URL; changed bytes returned
+409, with one audit row and one media file per accepted upload. Package scans
+replayed the same response, rejected changed barcodes, and preserved
+<code>manually_checked_at</code>. Events/comments replayed the same row, rejected
+changed text, and enforced 401/403 access controls with session-derived authors.
+All test containers were discarded, so the running application database has not
+received the migration. These endpoint tests do not validate the complete offline
+workflow end to end.
+</p>
+
+<div class="warn">
+<strong>Offline data risk and limits:</strong> driver ID partitioning prevents
+cross-driver reads through the application API but does not encrypt IndexedDB.
+Photos, customer addresses, routes, and pending actions remain in the browser
+profile until browser data is cleared. Use managed devices and define retention
+before production. Browser GPS polling is not native background tracking and can
+be suspended while the phone is locked or another app is active. The complete offline
+workflow has not been validated end to end with migrations 005 and 006 applied.
+</div>
+
+<h4>iPhone API inventory scope</h4>
+<p>
+The source-derived inventory contains 21 unique BFT HTTP-method/path pairs plus
+one external CPSMS operation (22 network operations total). This describes calls
+observed in the iPhone client, not 22 local simulator routes and not a verified
+production server contract. The exact operation list is in the README and
+<code>docs/iphone-api-contract.md</code>; pause and legacy sign-in calls remain
+unimplemented locally, SMS calls are stubs, and the simulator never invokes CPSMS.
+</p>
 
 <div class="warn">
 <strong>Scope boundary:</strong> this section describes the local test architecture only; it is

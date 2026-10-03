@@ -39,6 +39,7 @@
         .header-top { display: flex; justify-content: space-between; align-items: center; }
         .driver-info { font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
         .live-clock { font-size: 0.95rem; font-weight: 600; background: rgba(255,255,255,0.15); padding: 4px 10px; border-radius: 20px; }
+        .connectivity-status { padding: 3px 8px; border-radius: 12px; color: #7f1d1d; background: #fee2e2; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
         .header-bottom { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255,255,255,0.15); padding-top: 6px; }
         .active-route-badge { font-size: 0.9rem; color: #93c5fd; font-weight: 600; }
         .btn-change-route { background: rgba(255,255,255,0.2); color: white; border: none; padding: 4px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; }

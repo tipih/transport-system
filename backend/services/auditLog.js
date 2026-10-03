@@ -7,7 +7,7 @@
 const pool = require('../db');
 
 // Records one internal action associated with a delivery and driver.
-async function logDeliveryAction(deliveryId, driverId, action, metadata = {}, db = pool) {
+async function logDeliveryAction(deliveryId, driverId, action, metadata = {}, db = pool, { throwOnError = false } = {}) {
     try {
         await db.query(
             `INSERT INTO delivery_audit_log (
@@ -21,6 +21,7 @@ async function logDeliveryAction(deliveryId, driverId, action, metadata = {}, db
         );
     } catch (err) {
         console.error('Kunne ikke skrive audit-log:', err.message);
+        if (throwOnError) throw err;
     }
 }
 

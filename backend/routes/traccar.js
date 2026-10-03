@@ -14,6 +14,7 @@ const { parsePositiveInteger } = require('../utils/ids');
 
 const router = express.Router();
 
+// Compares the configured Traccar token without leaking timing information.
 function tokensMatch(receivedToken, configuredToken) {
     const received = Buffer.from(receivedToken);
     const configured = Buffer.from(configuredToken);
@@ -22,6 +23,7 @@ function tokensMatch(receivedToken, configuredToken) {
         crypto.timingSafeEqual(received, configured);
 }
 
+// Parses Traccar timestamps expressed as epoch seconds, milliseconds, or date text.
 function parseTimestamp(value) {
     if (value == null || value === '') return null;
     const numeric = Number(value);
@@ -64,6 +66,7 @@ function extractPosition(req) {
     };
 }
 
+// Authenticates one Traccar update, normalizes it, and persists its driver location.
 async function handleTraccar(req, res) {
     const configuredToken = String(process.env.TRACCAR_TOKEN || '');
     const receivedToken = String(req.params.token || '');
@@ -126,7 +129,9 @@ async function handleTraccar(req, res) {
     }
 }
 
+// Accepts OsmAnd query/form GPS updates and delegates them to the shared parser.
 router.get('/api/locations/traccar/:token', handleTraccar);
+// Accepts Traccar POST updates and delegates them to the shared parser.
 router.post('/api/locations/traccar/:token', handleTraccar);
 
 module.exports = router;

@@ -85,6 +85,8 @@ docker compose exec -T database psql -U transport_user -d transport_test_db < ba
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/002_delivery_audit_log.sql
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/003_driver_profile.sql
 docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/004_driver_language_preference.sql
+docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/005_delivery_idempotency_keys.sql
+docker compose exec -T database psql -U transport_user -d transport_test_db < backend/migrations/006_driver_location_idempotency.sql
 docker ps -q --filter ancestor=node:20-alpine | xargs -r docker stop
 docker compose down
 ```
@@ -133,8 +135,11 @@ The frontend remains a single-page application, but its responsibilities are sep
 - `frontend/styles.css`: layout, responsive styling, route cards, stop cards, buttons, and BFT-style branding.
 - `frontend/app.js`: application bootstrap, cookie-based authentication, route/history/pick-list views, delivery rendering, navigation, comments, simulated SMS, uploads, and delivery actions.
 - `frontend/state.js`: non-secret browser state for the driver display, active route, and scanners. The session credential is not stored in browser storage.
-- `frontend/location.js`: browser geolocation and periodic location reporting.
+- `frontend/location.js`: browser geolocation, periodic reporting, and driver-scoped offline queueing of timestamped samples.
 - `frontend/scanner.js`: barcode loading, manual checks, camera scanning, package validation, and delivery completion (`completeDeliveryFromDetail`).
+- `frontend/offline-db.js`: driver-scoped IndexedDB storage for cached routes/stops/packages and pending action payloads.
+- `frontend/sync-manager.js`: sequential, idempotent replay of queued photos, signatures, package scans, fixed events, comments, delivery status, and location samples after connectivity returns.
+- `frontend/service-worker.js`: cache-first app-shell delivery with API requests kept network-only.
 
 `index.html` loads `app.js` before `scanner.js` (both `defer`). Because classic
 scripts share one global scope, a function defined in both files would let
@@ -158,6 +163,130 @@ disabled.
 Sensitive delivery actions are written to the internal `delivery_audit_log` table,
 including package scans, delivery status changes, uploads, and protected media
 views. The audit log has no public API endpoint.
+
+## Offline support architecture
+
+Offline support is intentionally incremental. The current implementation caches
+the driver app shell, route/stop/package read data, manual package checks, and
+photo/signature/package-scan actions, delivery completion/reset, and timestamped
+location samples. Offline barcodes must match the cached package list before
+queueing. Comments and fixed events are queued as text. A manual package check
+records its intent but is non-authoritative until the server accepts the scan.
+
+### Service Worker boundary
+
+`frontend/service-worker.js` owns the browser cache named
+`transport-driver-shell-vN`. Installation precaches the driver app shell: the
+root/index page, styles, language module, offline database, state, location,
+sync manager, app coordinator, and scanner scripts. Activation deletes only
+older caches using the same `transport-driver-shell-` prefix and claims existing
+clients. The worker uses cache-first behavior for same-origin `GET` assets and
+falls back to cached `index.html` for navigation when the network fails.
+
+The worker deliberately does not intercept `/api/` requests, cross-origin
+requests, or non-GET requests. It never fabricates a successful API response.
+API state is cached explicitly by the app in IndexedDB, and writes are either
+sent to the server or kept in the pending-action queue.
+
+### IndexedDB schema and functions
+
+`frontend/offline-db.js` exposes `window.OfflineDB`. The database name is
+`transport-driver-offline`; the current schema version is `3`. Its object stores
+and keys are:
+
+| Store | Key/index | Data and purpose |
+|---|---|---|
+| `routeLists` | `driverKey` | Last route-stop response, scoped to one driver. |
+| `routeStops` | `routeKey` (`driverId:routeId`) | Last stop list for a driver's route. |
+| `packageLists` | `deliveryKey` (`driverId:deliveryId`) | Last package list for a delivery. |
+| `manualPackageChecks` | `deliveryKey` | Package IDs manually checked while offline. |
+| `pendingActions` | `id`; indexes `driverId`, `createdAt` | Pending writes, including Blob payloads and retry metadata. |
+
+The module's public functions are:
+
+- `saveRoutes(driverId, routes)` / `getRoutes(driverId)`: write/read the driver's route list.
+- `saveStops(driverId, routeId, stops)` / `getStops(driverId, routeId)`: write/read route stops.
+- `savePackages(driverId, deliveryId, packages)` / `getPackages(driverId, deliveryId)`: write/read one delivery's cached packages.
+- `saveManualCheck`, `getManualChecks`, `clearManualCheck`, `clearManualChecks`: persist or remove local package-check state.
+- `enqueueAction(action)` / `getPendingActions(driverId)`: persist and chronologically list writes for one driver.
+- `removePendingAction(driverId, actionId)`: remove only when the record belongs to that driver.
+- `incrementPendingActionRetry(driverId, actionId, error)`: increment retry metadata and retain a short last-error string.
+
+Pending-action records contain `id`, `driverId`, optional `deliveryId`,
+`actionType`, `idempotencyKey`, structured `data`, `createdAt`, `retries`, and
+`lastError`. A queued photo/signature stores its Blob in `data.photo` or
+`data.signature`; a package scan stores its cached barcode, package ID, route ID,
+and manual-registration flag; queued event/comment actions store selected event
+or comment text. Manual checks are display state only until the API
+confirms the scan. Driver-scoped keys prevent accidental cross-driver reads
+through this API, but IndexedDB is not encrypted and this is not an OS-level
+security boundary. Device/browser profile access can expose cached customer
+and image data; use managed devices and clear browser data according to the
+organization's retention policy.
+
+### Read fallback and write synchronization
+
+Route, stop, and package `GET` calls try the server first and refresh IndexedDB
+on success. On network failure or an HTTP 5xx, the app may read that driver's
+cached data. A `401` never falls back to stale data; it expires the driver
+session. Route/package ownership checks remain server-side whenever online.
+
+`frontend/sync-manager.js` currently supports `delivery-photo`,
+`delivery-signature`, `package-scan`, `delivery-event`, and
+`delivery-comment`, `delivery-status`, and `driver-location` records.
+It starts after authenticated app startup and on the browser's `online` event,
+processes supported actions in queue order. Media actions use multipart `photo`
+plus `status=FOTO` or multipart `signature`; package scans send the cached barcode,
+route ID, and manual-registration flag as JSON; events/comments send their text as
+JSON. Status actions send `LEVERET` or `VENTER`; location actions send the original
+coordinates, accuracy, route, and `recorded_at`. All use the record's `Idempotency-Key`. A queue entry is deleted only after
+the endpoint's success status (`2xx` for media/scans and `201` for text actions).
+A `401` keeps the record and
+returns to login; other permanent 4xx responses keep it and stop the current pass. Network errors,
+408, 429, and 5xx responses retain the record, store retry metadata, and retry
+with exponential delays capped at 30 seconds and five automatic retries. If a
+pass fails, already-confirmed media actions stay removed and later actions remain in
+IndexedDB. Unsupported action types stop the pass and remain queued.
+
+The photo/status, signature, package-scan, event, and comment endpoints reserve keys by
+`(driver_id, idempotency_key)` in `delivery_idempotency_keys`. Request fingerprints
+bind media action type, delivery ID, and uploaded file's SHA-256 hash; photo/status
+also binds status. Scan fingerprints bind delivery/route IDs, barcode, and the
+manual-registration flag; event/comment fingerprints bind delivery ID and text.
+Each data write and replayable response share one transaction. Actions that
+update delivery/package state also commit audit effects atomically; photo/status
+additionally recalculates route status and revokes tracking when required. The same key and payload replays the
+stored response; the same key with another payload returns `409`. Apply
+`backend/migrations/005_delivery_idempotency_keys.sql` before deploying these
+endpoints or enabling queued replay. The migration is additive and is not applied
+automatically by the backend container.
+
+The photo, signature, package-scan, event, and comment endpoints were
+integration-tested against a disposable PostgreSQL database with migration 005
+applied. Same-key requests replayed the original response; changed payloads
+returned 409. Media retries produced one audit row and one file; package scans
+preserved manual intent; comments/events derived author identity from the session.
+Anonymous reads returned 401 and cross-driver reads returned 403. The test database
+was discarded; migration 005 has not been applied to the running application DB.
+The complete offline workflow remains untested end to end.
+
+Location writes require a driver session and derive driver identity from it, not
+from body fields. A supplied route must belong to that driver. Each sample keeps
+its original capture timestamp and UUID across retries. Migration
+`backend/migrations/006_driver_location_idempotency.sql` adds location key/hash
+columns and a partial unique driver/key index. Same-key identical requests return
+the original location (`200` replay, `201` insert); changed payloads return `409`.
+Older queued points do not replace the newest position because latest reads order
+by capture time. Traccar ingestion remains separate and unchanged.
+
+Focused location tests passed against disposable PostgreSQL: session identity,
+route ownership, capture timestamp, replay/conflicts, concurrent deduplication,
+input validation, and protected/latest reads. A browser test confirmed actual
+IndexedDB persistence across reload, driver isolation, and same-key/timestamp
+replay before deletion. Failure-path checks retained points on 401/409/500 and
+invalid success responses. Migrations 005/006 have not been applied to the running
+application database. The complete offline workflow still needs an end-to-end
+acceptance test against a database with both migrations applied.
 
 ## System monitoring
 
@@ -279,6 +408,40 @@ The backend is split into small CommonJS modules:
 
 ## API endpoints
 
+### iPhone client network-operation inventory
+
+The iPhone source makes 21 unique BFT method/path calls plus one external SMS
+provider call: 22 network operations, not 22 local Express routes. This is a
+client-observed contract, not proof that production implements the same
+authorization or response behavior. The simulator's local implementation
+status is shown for orientation; field-level request/response details and
+uncertainties remain in [`docs/iphone-api-contract.md`](docs/iphone-api-contract.md).
+
+| # | Method and path observed in iPhone client | Local simulator status |
+|---:|---|---|
+| 1 | `GET User/SignIn` | Replaced by secure `POST /api/auth/login`; legacy path not implemented. |
+| 2 | `GET Rute/Get` | Implemented as session-owned `GET /api/Rute/Get`. |
+| 3 | `GET Rute/GetComments` | Implemented as session-owned route comment read. |
+| 4 | `GET Pause/Get` | Not implemented; pause persistence remains open. |
+| 5 | `POST Pause/Save` | Not implemented; pause persistence remains open. |
+| 6 | `POST Rute/WriteComment` | Implemented with session-derived author and ownership checks. |
+| 7 | `GET historicroute/GetHistoricRoutes` | Implemented with session and driver ownership. |
+| 8 | `GET historicroute/GetHistoricRouteDetails` | Implemented with session and driver ownership. |
+| 9 | `POST DeliveryHeader/UpdateHubAndRemark` | Implemented; simulator accepts synthetic hub statuses 61/62. |
+| 10 | `GET delivery/getdelivery` | Implemented as package-ID lookup. |
+| 11 | `GET DeliveryHeader/GetHeaderFromPakkeId` | Implemented from existing data/audit values. |
+| 12 | `GET v1/deliverystatus/get` | Implemented with synthetic simulator statuses 101–106. |
+| 13 | `POST Pakke/UploadFile/` | Implemented for one validated, protected photo/signature upload. |
+| 14 | `POST v1/pakkestatus/insert` | Implemented with package ownership and simulator status policy. |
+| 15 | `PUT Delivery/Update/` | Implemented; measurements are stored in audit metadata. |
+| 16 | `GET v2/plukliste/get` | Implemented for the route-wide package list. |
+| 17 | `GET v2/plukliste/updateshowdetails` | Implemented; state is recorded in audit metadata. |
+| 18 | `GET v2/plukliste/close` | Implemented as an audit-backed route close. |
+| 19 | `GET v2/plukliste/getleveringsstatus` | Implemented; returns the simulator close state. |
+| 20 | `POST DeliveryHeader/SendSMSAndUpdate` | Audit-only stub; it does not contact an SMS provider. |
+| 21 | `GET DeliveryHeader/UpdateAdviseringTime` | Audit-only stub. |
+| 22 | `GET https://www.cpsms.dk/sms/` | External provider operation; never called by the simulator. |
+
 ### Health
 
 `GET /api/health`
@@ -323,24 +486,27 @@ Request JSON:
 
 ```json
 {
-  "driver_id": 1,
   "route_id": 1,
   "latitude": 55.6419,
   "longitude": 12.0803,
-  "accuracy_m": 15
+  "accuracy_m": 15,
+  "recorded_at": "2026-10-03T10:00:00.000Z"
 }
 ```
 
 The frontend sends a location when the app starts, when the route changes, when the page becomes visible again, and approximately every two minutes.
 
-**Simulation security warning:** these two endpoints currently trust a client-
-supplied `driver_id` and do not require a driver session. They are useful only
-for the isolated test environment. Do not expose them in production before
-binding writes to the authenticated session and authorizing reads by driver.
+Requires a valid driver session. The backend ignores any body `driver_id` and
+checks route ownership. Offline samples use a UUID `Idempotency-Key` header and
+must include `recorded_at`; requests without a key may omit the timestamp and
+use server time. Coordinates must be JSON numbers. Network/transient server
+failures queue the original point; permanent errors are not reported as success.
 
 `GET /api/locations/driver/:driverId/latest`
 
-Returns the latest stored GPS position for one driver. If no position has been recorded yet, the backend returns `404`.
+Requires that driver's session (`401` without a session, `403` for another driver).
+Returns the latest GPS position by capture timestamp, not insertion order. If no
+position has been recorded yet, the backend returns `404`.
 
 ### Routes
 
@@ -413,15 +579,10 @@ Request JSON:
 Events belong to the selected delivery through `delivery_id`, so each stop has
 its own event history.
 
-**Simulation security warning:** event GET/POST routes currently lack session
-and delivery-ownership checks, and the POST trusts `driver_id` from the body.
-Do not expose these endpoints in production until they derive the driver from
-the session and verify assignment.
-
-**Simulation security warning:** event GET/POST routes currently lack session
-and delivery-ownership checks, and the POST trusts `driver_id` from the body.
-Do not expose these endpoints in production until they derive the driver from
-the session and verify assignment.
+Both routes require the driver session and verify delivery ownership. POST
+derives the author from the session and accepts an optional `Idempotency-Key`;
+the same key/text replays the original 201 response, while reusing the key with
+different event text returns `409`.
 
 ### Delivery comments
 
@@ -443,7 +604,9 @@ Request JSON:
 
 Comments belong to the selected delivery through `delivery_id`, so each stop
 has its own comment history. The server derives the author from the authenticated
-session; clients must not supply `driver_id` as the authority.
+session; clients must not supply `driver_id` as the authority. POST accepts an
+optional `Idempotency-Key` so offline retries replay the same comment instead of
+creating duplicates; changed text with the same key returns `409`.
 
 ### Delivery signature
 

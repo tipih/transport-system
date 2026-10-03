@@ -1,6 +1,10 @@
 const DRIVER_TRANSLATIONS = {
     'Sprog:': ['Språk:', 'Język:', 'اللغة:'],
     Sprog: ['Språk', 'Język', 'اللغة'],
+    Offline: ['Frånkopplad', 'Brak połączenia', 'غير متصل'],
+    'Synkroniserer...': ['Synkroniserar...', 'Synchronizowanie...', 'جارٍ المزامنة...'],
+    Synkroniseret: ['Synkroniserat', 'Zsynchronizowano', 'تمت المزامنة'],
+    'Synkronisering fejlede': ['Synkroniseringen misslyckades', 'Synchronizacja nie powiodła się', 'فشلت المزامنة'],
     'Chauffør og pinkode skal udfyldes': ['Förare och PIN-kod måste fyllas i', 'Należy podać kierowcę i kod PIN', 'يجب إدخال السائق ورمز PIN'],
     'Transport Chauffør App': ['Transportörsapp', 'Aplikacja transportowa', 'تطبيق النقل'],
     'Chauffør Login': ['Förarloggning', 'Logowanie kierowcy', 'تسجيل دخول السائق'],
@@ -63,6 +67,22 @@ const DRIVER_TRANSLATIONS = {
     'Pakkestatus kunne ikke gemmes': ['Paketstatus kunde inte sparas', 'Nie udało się zapisać statusu paczki', 'تعذر حفظ حالة الطرد'],
     'Pakkestatus gemt': ['Paketstatus sparad', 'Zapisano status paczki', 'تم حفظ حالة الطرد'],
     'Billedet kunne ikke uploades': ['Bilden kunde inte laddas upp', 'Nie udało się przesłać zdjęcia', 'تعذر تحميل الصورة'],
+    'Billedet er gemt offline og venter på synkronisering': ['Bilden är sparad offline och väntar på synkronisering', 'Zdjęcie zapisano offline i oczekuje na synchronizację', 'حُفظت الصورة دون اتصال وهي بانتظار المزامنة'],
+    'Billedet kunne ikke gemmes offline': ['Bilden kunde inte sparas offline', 'Nie udało się zapisać zdjęcia offline', 'تعذر حفظ الصورة دون اتصال'],
+    'Underskriften er gemt offline og venter på synkronisering': ['Underskriften är sparad offline och väntar på synkronisering', 'Podpis zapisano offline i oczekuje na synchronizację', 'حُفظ التوقيع دون اتصال وهو بانتظار المزامنة'],
+    'Underskriften kunne ikke gemmes offline': ['Underskriften kunde inte sparas offline', 'Nie udało się zapisać podpisu offline', 'تعذر حفظ التوقيع دون اتصال'],
+    'Pakke gemt offline og venter på synkronisering': ['Paketet är sparat offline och väntar på synkronisering', 'Paczka została zapisana offline i oczekuje na synchronizację', 'حُفظ الطرد دون اتصال وهو بانتظار المزامنة'],
+    'Manuel pakkemarkering gemt offline og venter på synkronisering': ['Manuell paketmarkering är sparad offline och väntar på synkronisering', 'Ręczne oznaczenie paczki zapisano offline i oczekuje na synchronizację', 'حُفظ التحديد اليدوي للطرد دون اتصال وهو بانتظار المزامنة'],
+    'Offline-scanning kunne ikke gemmes': ['Offlineskanningen kunde inte sparas', 'Nie udało się zapisać skanowania offline', 'تعذر حفظ المسح دون اتصال'],
+    'Begivenheden er gemt offline og venter på synkronisering': ['Händelsen är sparad offline och väntar på synkronisering', 'Zdarzenie zapisano offline i oczekuje na synchronizację', 'حُفظ الحدث دون اتصال وهو بانتظار المزامنة'],
+    'Begivenheden venter på synkronisering': ['Händelsen väntar på synkronisering', 'Zdarzenie oczekuje na synchronizację', 'الحدث بانتظار المزامنة'],
+    'Kommentaren er gemt offline og venter på synkronisering': ['Kommentaren är sparad offline och väntar på synkronisering', 'Komentarz zapisano offline i oczekuje na synchronizację', 'حُفظ التعليق دون اتصال وهو بانتظار المزامنة'],
+    'Kommentaren kunne ikke gemmes offline': ['Kommentaren kunde inte sparas offline', 'Nie udało się zapisać komentarza offline', 'تعذر حفظ التعليق دون اتصال'],
+    'Kommentar afventer synkronisering': ['Kommentaren väntar på synkronisering', 'Komentarz oczekuje na synchronizację', 'التعليق بانتظار المزامنة'],
+    'Leveringen er gemt offline og venter på synkronisering': ['Leveransen är sparad offline och väntar på synkronisering', 'Dostawę zapisano offline i oczekuje na synchronizację', 'حُفظ التسليم دون اتصال وهو بانتظار المزامنة'],
+    'Nulstilling er gemt offline og venter på synkronisering': ['Återställningen är sparad offline och väntar på synkronisering', 'Reset zapisano offline i oczekuje na synchronizację', 'حُفظت إعادة التعيين دون اتصال وهي بانتظار المزامنة'],
+    'Leveringsstatus kunne ikke gemmes offline': ['Leveransstatus kunde inte sparas offline', 'Nie udało się zapisać statusu dostawy offline', 'تعذر حفظ حالة التسليم دون اتصال'],
+    'Nulstilling kunne ikke gemmes offline': ['Återställningen kunde inte sparas offline', 'Nie udało się zapisać resetu offline', 'تعذر حفظ إعادة التعيين دون اتصال'],
     'Pluklisten kunne ikke afsluttes': ['Plocklistan kunde inte slutföras', 'Nie udało się zakończyć kompletowania', 'تعذر إنهاء قائمة التجهيز'],
     'Pakken findes ikke på denne rute': ['Paketet finns inte på den här rutten', 'Paczki nie ma na tej trasie', 'الطرد غير موجود على هذا المسار'],
     'Pakken er allerede scannet': ['Paketet är redan skannat', 'Paczka została już zeskanowana', 'تم مسح الطرد بالفعل'],
@@ -166,6 +186,7 @@ const DRIVER_TRANSLATIONS = {
     'Scan stregkode og tilføj billede før levering udføres': ['Skanna streckkoden och lägg till ett foto innan leveransen slutförs', 'Zeskanuj kod kreskowy i dodaj zdjęcie przed realizacją dostawy', 'امسح الرمز الشريطي وأضف صورة قبل إتمام التسليم'],
     'Kunne ikke hente pakker': ['Det gick inte att hämta paketen', 'Nie udało się pobrać paczek', 'تعذر تحميل الطرود'],
     'Fejl ved indlæsning af pakker': ['Fel vid hämtning av paket', 'Błąd podczas wczytywania paczek', 'حدث خطأ أثناء تحميل الطرود'],
+    'Offline-markering kunne ikke gemmes': ['Offline-markeringen kunde inte sparas', 'Nie udało się zapisać oznaczenia offline', 'تعذر حفظ العلامة دون اتصال'],
     'TRANSPORT OG LOGISTIK': ['TRANSPORT OCH LOGISTIK', 'TRANSPORT I LOGISTYKA', 'النقل والخدمات اللوجستية'],
     'Ordrenr:': ['Ordernr:', 'Nr zamówienia:', 'رقم الطلب:'],
     'Ordre': ['Order', 'Zamówienie', 'الطلب'],
@@ -240,9 +261,11 @@ const I18n = {
         ? localStorage.getItem('preferredLanguage')
         : 'da',
     explicitSelection: localStorage.getItem('languageSelectionPending') === 'true',
+    // Returns the Intl locale used for dates, times, and numbers.
     get locale() {
         return LANGUAGE_LOCALES[this.language] || LANGUAGE_LOCALES.da;
     },
+    // Translates exact dictionary entries while preserving surrounding whitespace.
     translate(value) {
         const text = String(value);
         const trimmed = text.trim();
@@ -254,6 +277,7 @@ const I18n = {
             || this.translatePattern(source);
         return text.replace(trimmed, translated);
     },
+    // Translates variable route/status strings using language-specific patterns.
     translatePattern(source) {
         const translations = {
             sv: [
@@ -325,6 +349,7 @@ const I18n = {
         }
         return source;
     },
+    // Restores a text node's source text and applies the currently selected language.
     localizeNode(node) {
         const record = textNodeTranslations.get(node);
         let source = record && node.data === record.rendered
@@ -334,6 +359,7 @@ const I18n = {
         textNodeTranslations.set(node, { source, rendered });
         if (node.data !== rendered) node.data = rendered;
     },
+    // Translates text nodes and common accessible/input attributes in a subtree.
     localizeElement(element) {
         if (element.nodeType === Node.TEXT_NODE) {
             this.localizeNode(element);
@@ -354,6 +380,7 @@ const I18n = {
             });
         });
     },
+    // Changes document language/direction, updates selectors, and optionally persists.
     setLanguage(language, { selected = false, persist = true } = {}) {
         if (!SUPPORTED_FRONTEND_LANGUAGES.includes(language)) return;
         this.language = language;
@@ -373,6 +400,7 @@ const I18n = {
 };
 
 window.I18n = I18n;
+// Applies a language choice and persists it to the authenticated driver when available.
 window.changeLanguage = async language => {
     I18n.setLanguage(language, { selected: true });
     if (typeof currentDriver === 'undefined' || !currentDriver) return;
@@ -393,11 +421,13 @@ window.changeLanguage = async language => {
         alert(I18n.translate('Sprogindstillingen kunne ikke gemmes'));
     }
 };
+// Routes changes from either language selector through the shared persistence flow.
 document.addEventListener('change', event => {
     if (event.target.matches('[data-language-selector]')) {
         window.changeLanguage(event.target.value);
     }
 });
+// Translates native alert messages through the active language dictionary.
 window.alert = (function(originalAlert) {
     return function(message) {
         originalAlert(I18n.translate(message));
@@ -413,6 +443,7 @@ const driverTextObserver = new MutationObserver(mutations => {
         }
     });
 });
+// Localizes text nodes inserted after the initial page translation pass.
 driverTextObserver.observe(document.documentElement, {
     childList: true,
     characterData: true,

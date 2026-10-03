@@ -19,6 +19,7 @@ function localOnly(req, res, next) {
     next();
 }
 
+// Returns recent location samples with timing gaps for the local debug viewer.
 router.get('/debug/locations/data', localOnly, async function (req, res) {
     const driverId = req.query.driver_id
         ? parsePositiveInteger(req.query.driver_id)
@@ -61,6 +62,7 @@ router.get('/debug/locations/data', localOnly, async function (req, res) {
     }
 });
 
+// Serves the local HTML table that polls and displays incoming locations.
 router.get('/debug/locations', localOnly, function (req, res) {
     res.type('html').send(`<!DOCTYPE html>
 <html lang="da">
@@ -98,6 +100,7 @@ router.get('/debug/locations', localOnly, function (req, res) {
 const rowsEl = document.getElementById('rows');
 const statusEl = document.getElementById('status');
 
+// Formats a duration in seconds as compact Danish time units for the table.
 function fmtSeconds(s) {
     if (s == null) return '-';
     s = Math.round(Number(s));
@@ -106,12 +109,14 @@ function fmtSeconds(s) {
     return Math.floor(s / 3600) + ' t ' + Math.floor((s % 3600) / 60) + ' m';
 }
 
+// Appends one safely text-encoded table cell to a location row.
 function cell(tr, text) {
     const td = document.createElement('td');
     td.textContent = text;
     tr.appendChild(td);
 }
 
+// Fetches the selected driver's recent positions and rebuilds the table.
 async function load() {
     const params = new URLSearchParams();
     const driver = document.getElementById('driver').value;

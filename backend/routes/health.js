@@ -10,6 +10,7 @@ const pool = require('../db');
 
 const router = express.Router();
 
+// Reports backend availability and whether PostgreSQL can answer a query.
 router.get('/api/health', async (req, res) => {
     try {
         const dbResult = await pool.query(

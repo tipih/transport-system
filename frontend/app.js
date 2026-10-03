@@ -17,6 +17,96 @@
 
     //#region Bootstrap and clock
 
+        // Shows the offline badge only while the browser reports no connection.
+        function updateConnectivityStatus() {
+            const status = document.getElementById('connectivityStatus');
+            const offline = !navigator.onLine;
+            status.hidden = !offline;
+            status.textContent = offline ? 'Offline' : '';
+        }
+
+        // Keeps connectivity/sync feedback current and resumes photo sync on reconnect.
+        window.addEventListener('online', updateConnectivityStatus);
+        window.addEventListener('offline', updateConnectivityStatus);
+        updateConnectivityStatus();
+
+        // Renders sync lifecycle events in the shared header status control.
+        window.addEventListener('offline-sync-state', event => {
+            const status = document.getElementById('connectivityStatus');
+            const messages = {
+                syncing: 'Synkroniserer...',
+                synced: 'Synkroniseret',
+                failed: 'Synkronisering fejlede'
+            };
+            status.textContent = I18n.translate(messages[event.detail.state] || 'Synkronisering fejlede');
+            status.hidden = false;
+
+            if (event.detail.state === 'synced') {
+                window.setTimeout(updateConnectivityStatus, 3000);
+            }
+        });
+
+        window.addEventListener('offline-sync-auth-required', handleSessionExpired);
+        // Refreshes the active stop after a queued photo is confirmed by the API.
+        window.addEventListener('offline-action-synced', async event => {
+            const { actionType, deliveryId, routeId } = event.detail;
+            if (actionType === 'driver-location') return;
+            if (!activeRoute || Number(activeRoute.route_id) !== routeId) return;
+            await loadStops(routeId);
+            if (actionType === 'delivery-comment') {
+                if (!document.getElementById('deliveryCommentView').classList.contains('hidden')) {
+                    await showDeliveryComments(deliveryId);
+                }
+                return;
+            }
+            if (actionType === 'delivery-status') {
+                await loadStops(routeId);
+                showStopsList();
+                return;
+            }
+            if (actionType === 'delivery-status') {
+                showStopsList();
+                return;
+            }
+            if (actionType === 'delivery-event') {
+                if (!document.getElementById('deliveryEventView').classList.contains('hidden')) {
+                    await showDeliveryEvents(deliveryId);
+                }
+                return;
+            }
+            if (actionType === 'package-scan') {
+                if (offlinePackageChecks[deliveryId]) {
+                    delete offlinePackageChecks[deliveryId][event.detail.packageId];
+                }
+                if (event.detail.allScanned) {
+                    showDeliveryActions(deliveryId);
+                } else if (!document.getElementById('deliveryPackageScanView').classList.contains('hidden')) {
+                    await showPackageScan(deliveryId);
+                }
+                return;
+            }
+            if (['delivery-photo', 'delivery-signature'].includes(actionType)) {
+                showDeliveryActions(deliveryId);
+            }
+        });
+
+        window.addEventListener('online', () => {
+            if (currentDriver) {
+                SyncManager.syncPendingActions(currentDriver.driver_id).catch(error => {
+                    console.error('Offline sync failed:', error);
+                });
+            }
+        });
+
+        // Registers the offline app-shell worker only in supported secure contexts.
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/service-worker.js').catch(error => {
+                    console.error('Service worker registration failed:', error);
+                });
+            });
+        }
+
     // Updates the clock and date shown in the application header.
         function updateClock() {
             const now = new Date();
@@ -48,6 +138,7 @@
             document.getElementById('appContainer').classList.add('hidden');
         }
 
+        // Clears local driver/route state after the backend rejects the session.
         function handleSessionExpired() {
             stopLocationUpdates();
             currentDriver = null;
@@ -70,6 +161,10 @@
             } else {
                 loadRoutes();
             }
+
+            SyncManager.syncPendingActions(currentDriver.driver_id).catch(error => {
+                console.error('Offline sync failed:', error);
+            });
         }
 
         // Validates the login form, authenticates the driver, and stores the session locally.
@@ -185,6 +280,39 @@
 
 //#region Route and stop loading
 
+    // Fetches JSON and refreshes its cache, falling back only for network/5xx failures.
+        async function fetchJsonWithOfflineCache(url, readCached, writeCache, errorMessage) {
+            let response;
+
+            try {
+                response = await fetch(url);
+                if (response.status === 401) {
+                    handleSessionExpired();
+                    return null;
+                }
+                if (!response.ok) throw new Error(errorMessage);
+
+                const data = await response.json();
+                try {
+                    await writeCache(data);
+                } catch (cacheError) {
+                    console.warn('Driver data could not be cached offline:', cacheError);
+                }
+                return data;
+            } catch (error) {
+                if (response && response.status < 500) throw error;
+
+                try {
+                    const cachedData = await readCached();
+                    if (cachedData !== null) return cachedData;
+                } catch (cacheError) {
+                    console.warn('Cached driver data could not be loaded:', cacheError);
+                }
+
+                throw error;
+            }
+        }
+
         // Fetches the driver's routes and renders them as selectable cards.
         async function loadRoutes() {
             document.getElementById('routeSelectView').classList.remove('hidden');
@@ -200,16 +328,13 @@
                 const container = document.getElementById('routesList');
                 container.innerHTML = '<p>Henter ture...</p>';
 
-                const res = await fetch('/api/Rute/Get');
-                if (res.status === 401) {
-                    handleSessionExpired();
-                    return;
-                }
-                if (!res.ok) {
-                    throw new Error('Kunne ikke hente ture');
-                }
-
-                const routeStops = await res.json();
+                const routeStops = await fetchJsonWithOfflineCache(
+                    '/api/Rute/Get',
+                    () => OfflineDB.getRoutes(currentDriver.driver_id),
+                    routes => OfflineDB.saveRoutes(currentDriver.driver_id, routes),
+                    'Kunne ikke hente ture'
+                );
+                if (routeStops === null) return;
                 const routesById = new Map();
                 routeStops.forEach(stop => {
                     const routeId = Number(stop.ActualRouteId);
@@ -250,6 +375,7 @@
             }
         }
 
+        // Loads and renders the authenticated driver's historic route list.
         async function showRouteHistory() {
             document.getElementById('routeSelectView').classList.add('hidden');
             document.getElementById('routeHistoryView').classList.remove('hidden');
@@ -306,6 +432,7 @@
             }
         }
 
+        // Loads and renders the stops belonging to one historic route.
         async function showHistoricRouteDetails(route) {
             const historyList = document.getElementById('historyList');
             const historyDetails = document.getElementById('historyDetails');
@@ -371,11 +498,13 @@
             }
         }
 
+        // Returns from historic stops to the history route list.
         function showHistoryList() {
             document.getElementById('historyDetails').classList.add('hidden');
             document.getElementById('historyList').classList.remove('hidden');
         }
 
+        // Closes route history and refreshes the current route list.
         function closeRouteHistory() {
             document.getElementById('routeHistoryView').classList.add('hidden');
             document.getElementById('routeSelectView').classList.remove('hidden');
@@ -402,6 +531,7 @@
             updateLocation();
         }
 
+        // Opens the route-wide pick list and loads its package state.
         async function showRoutePicklist() {
             if (!activeRoute) return;
 
@@ -413,6 +543,7 @@
             await loadRoutePicklist();
         }
 
+        // Loads route packages and close state before rendering the pick list.
         async function loadRoutePicklist() {
             if (!activeRoute) return;
 
@@ -449,6 +580,7 @@
             }
         }
 
+        // Builds package cards and their scan, detail, and exception controls.
         function renderRoutePicklist() {
             const container = document.getElementById('routePicklistPackages');
             const closeDisabled = document.getElementById('routePicklistCloseButton').disabled;
@@ -558,6 +690,7 @@
             }
         }
 
+        // Persists one package's detail-visibility preference through the API.
         async function setPicklistDetails(item, hideDetails) {
             const response = await fetch(
                 `/api/v2/plukliste/updateshowdetails?pakkeId=${encodeURIComponent(item.ArtID)}&hideDetails=${hideDetails}`
@@ -575,6 +708,7 @@
             renderRoutePicklist();
         }
 
+        // Sends a route pick-list status and reloads the route-wide package view.
         async function recordPicklistStatus(item, statusId, extra = {}) {
             const response = await fetch('/api/v1/pakkestatus/insert', {
                 method: 'POST',
@@ -600,11 +734,13 @@
             await loadRoutePicklist();
         }
 
+        // Associates a package with the next damage-photo file selection.
         function choosePicklistDamagePhoto(item) {
             pendingPicklistDamagePackage = item;
             document.getElementById('routePicklistDamagePhoto').click();
         }
 
+        // Uploads a selected damage photo before recording the package exception.
         async function uploadPicklistDamagePhoto(event) {
             const file = event.target.files[0];
             const item = pendingPicklistDamagePackage;
@@ -641,6 +777,7 @@
             }
         }
 
+        // Requests route pick-list closure and refreshes its completion state.
         async function closePicklistForRoute() {
             if (!activeRoute) return;
             const response = await fetch(
@@ -658,6 +795,7 @@
             await loadRoutePicklist();
         }
 
+        // Returns from the route-wide pick list to the stop list.
         function closeRoutePicklist() {
             document.getElementById('routePicklistView').classList.add('hidden');
             document.getElementById('stopsView').classList.remove('hidden');
@@ -695,15 +833,13 @@
             container.innerHTML = '<div class="card"><p>Henter stop...</p></div>';
 
             try {
-                const res = await fetch(`/api/routes/${routeId}/stops`);
-                if (res.status === 401) {
-                    handleSessionExpired();
-                    return;
-                }
-                if (!res.ok) {
-                    throw new Error('Kunne ikke hente stop');
-                }
-                const stops = await res.json();
+                const stops = await fetchJsonWithOfflineCache(
+                    `/api/routes/${routeId}/stops`,
+                    () => OfflineDB.getStops(currentDriver.driver_id, routeId),
+                    routeStops => OfflineDB.saveStops(currentDriver.driver_id, routeId, routeStops),
+                    'Kunne ikke hente stop'
+                );
+                if (stops === null) return;
                 currentStops = stops;
                 container.innerHTML = '';
 
@@ -745,8 +881,6 @@
                 container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af stop</p></div>`;
             }
         }
-
-//#endregion Route and stop loading
 
 //#region Delivery navigation and rendering
 
@@ -930,25 +1064,41 @@
             const container = document.getElementById('deliveryEventContainer');
             container.innerHTML = '<div class="card"><p>Henter begivenheder...</p></div>';
 
+            let events = [];
             try {
                 const res = await fetch(`/api/deliveries/${deliveryId}/events`);
-                const events = await res.json();
-
-                if (!res.ok) {
-                    throw new Error(events.error || 'Kunne ikke hente begivenheder');
+                if (res.status === 401) {
+                    handleSessionExpired();
+                    return;
                 }
-
-                renderDeliveryEvents(stop, events);
-            } catch (err) {
-                console.error(err);
-                container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af begivenheder</p><button class="btn btn-back" onclick="showDeliveryActions(${deliveryId})">‹</button></div>`;
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Kunne ikke hente begivenheder');
+                events = data;
+            } catch (error) {
+                console.warn('Serverbegivenheder kunne ikke hentes:', error);
             }
+
+            const pendingActions = currentDriver
+                ? await OfflineDB.getPendingActions(currentDriver.driver_id).catch(error => {
+                    console.warn('Ventende begivenheder kunne ikke læses:', error);
+                    return [];
+                })
+                : [];
+            const pendingEvents = pendingActions
+                .filter(action => action.actionType === 'delivery-event' && String(action.deliveryId) === String(deliveryId))
+                .map(action => ({
+                    event_text: action.data.eventText,
+                    created_at: new Date(action.createdAt).toISOString(),
+                    pending: true
+                }));
+            renderDeliveryEvents(stop, [...pendingEvents, ...events]);
         }
 
         // Renders the fixed event choices and marks the most recent choice.
         function renderDeliveryEvents(stop, events) {
             const deliveryId = stop.delivery_id || stop.id;
             const selectedEvent = events[0] ? events[0].event_text : '';
+            const hasPendingEvent = events.some(event => event.pending);
             const eventChoices = DELIVERY_EVENT_OPTIONS.map(eventText => `
                 <label class="event-choice">
                     <span>${eventText}</span>
@@ -970,6 +1120,7 @@
                     </div>
                     <h3>Begivenhed</h3>
                     <p style="margin-top: 6px; color: #07566d;">${stop.customer_name}</p>
+                    ${hasPendingEvent ? `<p class="scan-message">${I18n.translate('Begivenheden venter på synkronisering')}</p>` : ''}
                     <div class="event-choice-list">${eventChoices}</div>
                     <div class="event-footer event-footer-single">
                         <button class="btn btn-back" onclick="closeDeliveryEvents(${deliveryId})">‹</button>
@@ -987,7 +1138,22 @@
                 });
         }
 
-        // Saves a selected fixed event without opening a free-text editor.
+        // Persists an unsynced fixed event when offline or request delivery is uncertain.
+        async function enqueueDeliveryEvent(deliveryId, eventText, idempotencyKey) {
+            if (!currentDriver) throw new Error('Chaufføren er ikke logget ind');
+            return OfflineDB.enqueueAction({
+                driverId: currentDriver.driver_id,
+                deliveryId,
+                actionType: 'delivery-event',
+                idempotencyKey,
+                data: {
+                    eventText,
+                    routeId: activeRoute ? activeRoute.route_id : null
+                }
+            });
+        }
+
+        // Saves a selected fixed event or queues it with the same retry key.
         function saveDeliveryEvent(deliveryId, eventText) {
             if (eventSavePromise) return eventSavePromise;
 
@@ -998,19 +1164,49 @@
                 });
 
             eventSavePromise = (async function() {
-                const res = await fetch(`/api/deliveries/${deliveryId}/events`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        driver_id: currentDriver ? currentDriver.driver_id : null,
-                        event_text: eventText
-                    })
-                });
-                const data = await res.json();
+                const idempotencyKey = crypto.randomUUID();
+                const queueEvent = async () => {
+                    await enqueueDeliveryEvent(deliveryId, eventText, idempotencyKey);
+                    alert('Begivenheden er gemt offline og venter på synkronisering');
+                    showDeliveryActions(deliveryId);
+                };
 
-                if (!res.ok) {
-                    throw new Error(data.error || 'Kunne ikke gemme begivenhed');
+                if (!navigator.onLine) {
+                    await queueEvent();
+                    return;
                 }
+
+                let response;
+                try {
+                    response = await fetch(`/api/deliveries/${deliveryId}/events`, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Idempotency-Key': idempotencyKey
+                        },
+                        body: JSON.stringify({ event_text: eventText })
+                    });
+                } catch (error) {
+                    await queueEvent();
+                    return;
+                }
+
+                if (response.status === 401) {
+                    handleSessionExpired();
+                    return;
+                }
+
+                let data = {};
+                try {
+                    data = await response.json();
+                } catch (error) {
+                    if (response.ok) {
+                        await queueEvent();
+                        return;
+                    }
+                }
+                if (!response.ok) throw new Error(data.error || 'Kunne ikke gemme begivenhed');
 
                 if (activeRoute) {
                     await loadStops(activeRoute.route_id);
@@ -1048,21 +1244,46 @@
             const container = document.getElementById('deliveryCommentContainer');
             container.innerHTML = '<div class="card"><p>Henter kommentarer...</p></div>';
 
+            let response;
+            let comments = [];
             try {
-                const res = await fetch(`/api/Rute/GetComments?deliveryid=${encodeURIComponent(deliveryId)}`);
-                const comments = await res.json();
-
-                if (!res.ok) {
-                    throw new Error(comments.error || 'Kunne ikke hente kommentarer');
+                response = await fetch(`/api/deliveries/${deliveryId}/comments`);
+                if (response.status === 401) {
+                    handleSessionExpired();
+                    return;
                 }
-
-                renderDeliveryComments(stop, comments);
-            } catch (err) {
-                console.error(err);
-                container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af kommentarer</p><button class="btn btn-back" onclick="showDeliveryActions(${deliveryId})">‹</button></div>`;
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Kunne ikke hente kommentarer');
+                comments = data.map(comment => ({
+                    Comment: comment.comment_text,
+                    CreateDate: comment.created_at
+                }));
+            } catch (error) {
+                if (response && response.status < 500) {
+                    console.error(error);
+                    container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af kommentarer</p><button class="btn btn-back" onclick="showDeliveryActions(${deliveryId})">‹</button></div>`;
+                    return;
+                }
+                console.warn('Serverkommentarer kunne ikke hentes:', error);
             }
+
+            const pendingActions = currentDriver
+                ? await OfflineDB.getPendingActions(currentDriver.driver_id).catch(error => {
+                    console.warn('Ventende kommentarer kunne ikke læses:', error);
+                    return [];
+                })
+                : [];
+            const pendingComments = pendingActions
+                .filter(action => action.actionType === 'delivery-comment' && String(action.deliveryId) === String(deliveryId))
+                .map(action => ({
+                    Comment: action.data.commentText,
+                    CreateDate: new Date(action.createdAt).toISOString(),
+                    pending: true
+                }));
+            renderDeliveryComments(stop, [...pendingComments, ...comments]);
         }
 
+        // Escapes user/API text before inserting it into a comment HTML template.
         function escapeCommentHtml(value) {
             return String(value ?? '').replace(/[&<>"']/g, character => ({
                 '&': '&amp;',
@@ -1079,7 +1300,10 @@
             const commentItems = comments.length
                 ? comments.map(comment => {
                     const createdAt = new Date(comment.CreateDate).toLocaleString(I18n.locale);
-                    return `<div class="event-item">${escapeCommentHtml(comment.Comment)}<span class="event-time">${escapeCommentHtml(createdAt)}</span></div>`;
+                    const pendingLabel = comment.pending
+                        ? ` · ${I18n.translate('Kommentar afventer synkronisering')}`
+                        : '';
+                    return `<div class="event-item">${escapeCommentHtml(comment.Comment)}<span class="event-time">${escapeCommentHtml(createdAt + pendingLabel)}</span></div>`;
                 }).join('')
                 : '<p>Ingen kommentarer endnu.</p>';
 
@@ -1102,29 +1326,87 @@
             `;
         }
 
-        // Saves a new comment if text was entered, then returns to the detail view.
+        // Persists an unsynced comment with the idempotency key used by its first attempt.
+        async function enqueueDeliveryComment(deliveryId, commentText, idempotencyKey) {
+            if (!currentDriver) throw new Error('Chaufføren er ikke logget ind');
+            return OfflineDB.enqueueAction({
+                driverId: currentDriver.driver_id,
+                deliveryId,
+                actionType: 'delivery-comment',
+                idempotencyKey,
+                data: {
+                    commentText,
+                    routeId: activeRoute ? activeRoute.route_id : null
+                }
+            });
+        }
+
+        // Saves a new comment or queues it on offline/network failure.
         async function closeDeliveryComments(deliveryId) {
             const textarea = document.getElementById(`commentText-${deliveryId}`);
             const commentText = textarea ? textarea.value.trim() : '';
 
             if (commentText) {
-                try {
-                    const res = await fetch('/api/Rute/WriteComment', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            DeliveryID: deliveryId,
-                            Comment: commentText
-                        })
-                    });
-                    const data = await res.json();
+                const idempotencyKey = crypto.randomUUID();
+                const queueComment = async () => {
+                    await enqueueDeliveryComment(deliveryId, commentText, idempotencyKey);
+                    alert('Kommentaren er gemt offline og venter på synkronisering');
+                    showDeliveryActions(deliveryId);
+                };
 
-                    if (!res.ok) {
-                        throw new Error(data.error || 'Kunne ikke gemme kommentar');
+                if (!navigator.onLine) {
+                    try {
+                        await queueComment();
+                    } catch (error) {
+                        console.error('Offlinekommentar kunne ikke gemmes:', error);
+                        alert('Kommentaren kunne ikke gemmes offline');
                     }
-                } catch (err) {
-                    console.error(err);
-                    alert(err.message || 'Fejl ved gemning af kommentar');
+                    return;
+                }
+
+                let response;
+                try {
+                    response = await fetch(`/api/deliveries/${deliveryId}/comments`, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Idempotency-Key': idempotencyKey
+                        },
+                        body: JSON.stringify({ comment_text: commentText })
+                    });
+                } catch (networkError) {
+                    try {
+                        await queueComment();
+                    } catch (queueError) {
+                        console.error('Kommentar kunne hverken sendes eller køes:', networkError, queueError);
+                        alert('Kommentaren kunne ikke gemmes offline');
+                    }
+                    return;
+                }
+
+                if (response.status === 401) {
+                    handleSessionExpired();
+                    return;
+                }
+
+                let data = {};
+                try {
+                    data = await response.json();
+                } catch (error) {
+                    if (response.ok) {
+                        try {
+                            await queueComment();
+                        } catch (queueError) {
+                            console.error('Usikkert kommentsvar kunne ikke køes:', queueError);
+                            alert('Kommentaren kunne ikke gemmes offline');
+                        }
+                        return;
+                    }
+                }
+
+                if (!response.ok) {
+                    alert(data.error || 'Kunne ikke gemme kommentar');
                     return;
                 }
             }
@@ -1174,6 +1456,7 @@
             const context = canvas.getContext('2d');
             let drawing = false;
 
+            // Resizes the signature drawing surface for the current display scale.
             function resizeCanvas() {
                 const rect = canvas.getBoundingClientRect();
                 canvas.width = Math.round(rect.width * window.devicePixelRatio);
@@ -1184,6 +1467,7 @@
                 context.strokeStyle = '#07566d';
             }
 
+            // Converts a pointer position into signature-canvas coordinates.
             function point(event) {
                 const rect = canvas.getBoundingClientRect();
                 return {
@@ -1236,29 +1520,71 @@
                 return;
             }
 
+            const idempotencyKey = crypto.randomUUID();
+            if (!navigator.onLine) {
+                try {
+                    await enqueueDeliverySignature(blob, deliveryId, idempotencyKey);
+                    alert('Underskriften er gemt offline og venter på synkronisering');
+                    showDeliveryActions(deliveryId);
+                } catch (error) {
+                    console.error('Offlineunderskrift kunne ikke gemmes:', error);
+                    alert('Underskriften kunne ikke gemmes offline');
+                }
+                return;
+            }
+
             const formData = new FormData();
             formData.append('signature', blob, `signature-${deliveryId}.png`);
 
+            let response;
             try {
-                const res = await fetch(`/api/deliveries/${deliveryId}/signature`, {
+                response = await fetch(`/api/deliveries/${deliveryId}/signature`, {
                     method: 'POST',
+                    headers: { 'Idempotency-Key': idempotencyKey },
                     body: formData
                 });
-                const data = await res.json();
-
-                if (!res.ok) {
-                    throw new Error(data.error || 'Kunne ikke gemme underskrift');
-                }
-
-                if (activeRoute) {
-                    await loadStops(activeRoute.route_id);
-                }
-
-                showDeliveryActions(deliveryId);
             } catch (err) {
-                console.error(err);
-                alert(err.message || 'Fejl ved upload af underskrift');
+                try {
+                    await enqueueDeliverySignature(blob, deliveryId, idempotencyKey);
+                    alert('Underskriften er gemt offline og venter på synkronisering');
+                    showDeliveryActions(deliveryId);
+                } catch (queueError) {
+                    console.error('Offlineunderskrift kunne ikke gemmes:', queueError);
+                    alert('Underskriften kunne ikke gemmes offline');
+                }
+                return;
             }
+
+            if (!response.ok) {
+                let data = {};
+                try {
+                    data = await response.json();
+                } catch (error) {
+                    console.error('Signature error response was not JSON:', error);
+                }
+                alert(data.error || 'Kunne ikke gemme underskrift');
+                return;
+            }
+
+            try {
+                await response.json();
+            } catch (error) {
+                try {
+                    await enqueueDeliverySignature(blob, deliveryId, idempotencyKey);
+                    alert('Underskriften er gemt offline og venter på synkronisering');
+                    showDeliveryActions(deliveryId);
+                } catch (queueError) {
+                    console.error('Usikkert signatursvar kunne ikke køes:', queueError);
+                    alert('Underskriften kunne ikke gemmes offline');
+                }
+                return;
+            }
+
+            if (activeRoute) {
+                await loadStops(activeRoute.route_id);
+            }
+
+            showDeliveryActions(deliveryId);
         }
 
 //#endregion Events, comments, and signatures
@@ -1269,6 +1595,37 @@
         function triggerCamera(stopId) {
             currentStopId = stopId;
             document.getElementById('camera-input').click();
+        }
+
+        // Persists a photo with the key used by its first server attempt.
+        async function enqueueDeliveryPhoto(file, deliveryId, idempotencyKey) {
+            if (!currentDriver) throw new Error('Chaufføren er ikke logget ind');
+            return OfflineDB.enqueueAction({
+                driverId: currentDriver.driver_id,
+                deliveryId,
+                actionType: 'delivery-photo',
+            idempotencyKey,
+                data: {
+                    photo: file,
+                    status: 'FOTO',
+                    routeId: activeRoute ? activeRoute.route_id : null
+                }
+            });
+        }
+
+        // Persists a canvas signature with the key used by its initial upload.
+        async function enqueueDeliverySignature(blob, deliveryId, idempotencyKey) {
+            if (!currentDriver) throw new Error('Chaufføren er ikke logget ind');
+            return OfflineDB.enqueueAction({
+                driverId: currentDriver.driver_id,
+                deliveryId,
+                actionType: 'delivery-signature',
+                idempotencyKey,
+                data: {
+                    signature: blob,
+                    routeId: activeRoute ? activeRoute.route_id : null
+                }
+            });
         }
 
         // Opens the phone dialer when a customer phone number is available.
@@ -1341,63 +1698,133 @@
         document.getElementById('camera-input').addEventListener('change', async function(e) {
             const file = e.target.files[0];
             if (!file || !currentStopId) return;
+            const deliveryId = currentStopId;
+            const idempotencyKey = crypto.randomUUID();
+            e.target.value = '';
+
+            if (!navigator.onLine) {
+                try {
+                    await enqueueDeliveryPhoto(file, deliveryId, idempotencyKey);
+                    alert('Billedet er gemt offline og venter på synkronisering');
+                } catch (error) {
+                    console.error('Offlinefoto kunne ikke gemmes:', error);
+                    alert('Billedet kunne ikke gemmes offline');
+                }
+                return;
+            }
 
             const formData = new FormData();
             formData.append('photo', file);
             formData.append('status', 'FOTO');
 
+            let response;
             try {
-                const res = await fetch(`/api/deliveries/${currentStopId}/photo`, {
+                response = await fetch(`/api/deliveries/${deliveryId}/photo`, {
                     method: 'POST',
+                    headers: { 'Idempotency-Key': idempotencyKey },
                     body: formData
                 });
-                if(res.ok) {
-                    await loadStops(activeRoute.route_id);
-                    showDeliveryActions(currentStopId);
-                } else {
-                    alert('Fejl ved upload af billede');
+            } catch (error) {
+                try {
+                    await enqueueDeliveryPhoto(file, deliveryId, idempotencyKey);
+                    alert('Billedet er gemt offline og venter på synkronisering');
+                } catch (queueError) {
+                    console.error('Offlinefoto kunne ikke gemmes:', queueError);
+                    alert('Billedet kunne ikke gemmes offline');
                 }
-            } catch(err) {
-                alert('Netværksfejl ved upload');
+                return;
+            }
+
+            if (response.ok) {
+                await loadStops(activeRoute.route_id);
+                showDeliveryActions(deliveryId);
+            } else {
+                alert('Fejl ved upload af billede');
             }
         });
 
-        // Marks a delivery as completed without uploading a delivery photo.
-        async function markDeliveredOnly(deliveryId) {
-            try {
-                const res = await fetch(`/api/deliveries/${deliveryId}/photo`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: 'LEVERET' })
-                });
-                if(res.ok) {
-                    await loadStops(activeRoute.route_id);
-                    showStopsList();
-                } else {
-                    alert('Fejl ved opdatering');
+        // Persists a status change with the request's idempotency key for safe replay.
+        async function enqueueDeliveryStatus(deliveryId, status, idempotencyKey) {
+            if (!currentDriver) throw new Error('Chaufføren er ikke logget ind');
+            return OfflineDB.enqueueAction({
+                driverId: currentDriver.driver_id,
+                deliveryId,
+                actionType: 'delivery-status',
+                idempotencyKey,
+                data: {
+                    status,
+                    routeId: activeRoute ? activeRoute.route_id : null
                 }
-            } catch(err) {
-                alert('Netværksfejl ved opdatering');
-            }
+            });
         }
 
-        // Resets a completed delivery to VENTER and removes its delivery photo.
-        async function markNotDelivered(deliveryId) {
-            try {
-                const res = await fetch(`/api/deliveries/${deliveryId}/photo`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: 'VENTER' })
-                });
-                if (res.ok) {
-                    await loadStops(activeRoute.route_id);
-                    showStopsList();
-                } else {
-                    alert('Fejl ved nulstilling af levering');
+        // Sends a status change online or queues it without changing UI state on failure.
+        async function updateDeliveryStatus(deliveryId, status, queuedMessage, saveErrorMessage) {
+            const idempotencyKey = crypto.randomUUID();
+            const queueStatus = async () => {
+                await enqueueDeliveryStatus(deliveryId, status, idempotencyKey);
+                alert(queuedMessage);
+            };
+
+            if (!navigator.onLine) {
+                try {
+                    await queueStatus();
+                } catch (error) {
+                    console.error('Offline delivery status could not be queued:', error);
+                    alert(saveErrorMessage);
                 }
-            } catch (err) {
-                alert('Netværksfejl ved nulstilling');
+                return;
             }
+
+            try {
+                const response = await fetch(`/api/deliveries/${deliveryId}/photo`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Idempotency-Key': idempotencyKey
+                    },
+                    body: JSON.stringify({ status })
+                });
+                if (response.status === 401) {
+                    handleSessionExpired();
+                    return;
+                }
+                if (!response.ok) {
+                    alert(status === 'LEVERET' ? 'Fejl ved opdatering' : 'Fejl ved nulstilling af levering');
+                    return;
+                }
+            } catch (error) {
+                try {
+                    await queueStatus();
+                } catch (queueError) {
+                    console.error('Delivery status could not be queued after network failure:', queueError);
+                    alert(saveErrorMessage);
+                }
+                return;
+            }
+
+            if (activeRoute) await loadStops(activeRoute.route_id);
+            showStopsList();
+        }
+
+        // Marks a delivery as completed without uploading a delivery photo.
+        async function markDeliveredOnly(deliveryId) {
+            await updateDeliveryStatus(
+                deliveryId,
+                'LEVERET',
+                'Leveringen er gemt offline og venter på synkronisering',
+                'Leveringsstatus kunne ikke gemmes offline'
+            );
+        }
+
+        // Resets a completed delivery to VENTER and removes its photo on the server.
+        async function markNotDelivered(deliveryId) {
+            await updateDeliveryStatus(
+                deliveryId,
+                'VENTER',
+                'Nulstilling er gemt offline og venter på synkronisering',
+                'Nulstilling kunne ikke gemmes offline'
+            );
         }
 
 //#endregion Customer contact and delivery completion

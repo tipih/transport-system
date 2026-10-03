@@ -71,6 +71,7 @@ const upload = multer({
     }
 });
 
+// Deletes a rejected, duplicate, or otherwise unused Multer upload from disk.
 function removeUploadedFile(file) {
     if (!file || !file.path) {
         return;
