@@ -14,6 +14,7 @@
 - [x] Create `frontend/offline-db.js` module for IndexedDB operations
 - [x] Cache each driver's route list in IndexedDB, partitioned by driver
 - [x] Store delivery stops in IndexedDB as backup (prevents loss on page reload)
+- [ ] Prefetch and cache stops and packages for relevant assigned routes while online after login, so routes need not be opened before offline use
 - [x] Store delivery photos as blobs in IndexedDB when offline
 - [x] Store signatures as PNG blobs in IndexedDB when offline
 - [x] Store pending delivery completion/reset (LEVERET/VENTER) in offline queue
@@ -45,6 +46,8 @@
    - [x] Validate barcode scans against cached package data when offline
    - [x] Queue barcode scans and explicit manual checks for server validation on reconnect
 - [ ] Add user feedback for offline state
+   - [ ] Indicate which routes are fully downloaded for offline use; do not mark partial downloads as ready
+   - [ ] Replace generic stop-loading errors for uncached offline routes with a translated "Turen er ikke hentet til offlinebrug" message
    - [x] Show an offline indicator in the header when `navigator.onLine = false`
    - [x] Show translated pending-sync messages when media, scans, comments, or events are queued
    - [x] Show "Synkroniserer..." while supported actions are syncing
@@ -67,11 +70,12 @@
 - [ ] Handle out-of-order updates (don't overwrite newer delivery status with older)
 
 ### Testing & Validation
-- [ ] Test complete offline workflow: take photo → mark delivered → no internet → sync when online
+- [x] Test complete offline workflow on deployed test backend: scans, text, photo/signature, status, and GPS → offline reload → automatic reconnect sync
 - [x] Test browser reload while offline (data should persist)
 - [x] Test that the app shell reloads while offline
 - [x] Test that package lists and manual checks survive an ordinary browser reload
 - [x] Test route and stop cache fallback after reload when API calls fail
+- [ ] Test login to route list, enable airplane mode, and open a never-before-opened route; verify prefetched stops/packages and clear feedback if preparation was interrupted
 - [x] Test queued Blob persistence and driver isolation across reload
 - [x] Test offline signature capture, persistence, and queued replay with its original key
 - [x] Test cached barcode/manual package queueing and sync key/manual-intent preservation
@@ -86,6 +90,9 @@
 - [x] Test location IndexedDB persistence across reload, driver isolation, and original-key/timestamp replay
 - [x] Test location failure retention and driver switching during geolocation
 - [x] Integration-test location replay/conflicts, concurrent deduplication, timestamp ordering, and 401/403 access on disposable PostgreSQL
+- [x] Apply migrations 005/006 to the active test database after a verified database/uploads backup
+- [x] Verify same-key replay and no duplicate database effects in deployed offline acceptance test
+- [x] Preserve FIFO for equal-millisecond actions; test reversed UUID order, concurrent writes, reload, and reset/completion ordering
 - [ ] Test network interruption mid-upload (queue should survive)
 - [x] Test re-connection and automatic queued-action sync trigger
 - [ ] Test concurrent offline actions (multiple deliveries marked offline)

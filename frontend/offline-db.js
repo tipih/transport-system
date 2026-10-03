@@ -189,7 +189,17 @@ const OfflineDB = (() => {
                 retries: 0,
                 lastError: null
             };
-            await writeRecord(PENDING_ACTION_STORE, store => store.add(record));
+            await writeRecord(PENDING_ACTION_STORE, store => {
+                const request = store.index('driverId').getAll(record.driverId);
+                request.onsuccess = () => {
+                    const latestCreatedAt = request.result.reduce(
+                        (latest, pending) => Math.max(latest, pending.createdAt),
+                        -Infinity
+                    );
+                    record.createdAt = Math.max(record.createdAt, latestCreatedAt + 1);
+                    store.add(record);
+                };
+            });
             return record.id;
         },
         // Lists one driver's pending actions in original creation order.

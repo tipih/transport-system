@@ -1,10 +1,10 @@
-const CACHE_NAME = 'transport-driver-shell-v15';
+const CACHE_NAME = 'transport-driver-shell-v16';
 const APP_SHELL_URLS = [
     '/',
     '/index.html',
     '/styles.css?v=delivery-events-6',
     '/i18n.js?v=frontend-i18n-9',
-    '/offline-db.js?v=offline-db-3',
+    '/offline-db.js?v=offline-db-4',
     '/state.js?v=frontend-state-1',
     '/location.js?v=frontend-location-3',
     '/sync-manager.js?v=sync-manager-7',

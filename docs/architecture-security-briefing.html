@@ -325,7 +325,7 @@ The app explicitly stores selected read data and pending photo/signature/package
   <li><code>readRecord</code> and <code>writeRecord</code> wrap IndexedDB transactions and propagate request/transaction failures.</li>
   <li><code>saveRoutes</code>/<code>getRoutes</code>, <code>saveStops</code>/<code>getStops</code>, and <code>savePackages</code>/<code>getPackages</code> persist per-driver read caches.</li>
   <li><code>saveManualCheck</code>, <code>getManualChecks</code>, <code>clearManualCheck</code>, and <code>clearManualChecks</code> manage local package-check state.</li>
-  <li><code>enqueueAction</code> validates and persists a Blob-capable pending action; <code>getPendingActions</code> returns one driver's actions in creation order.</li>
+  <li><code>enqueueAction</code> validates and persists a Blob-capable pending action with strictly increasing per-driver timestamps in the write transaction; <code>getPendingActions</code> returns insertion order even when actions share a clock millisecond.</li>
   <li><code>removePendingAction</code> checks driver ownership before deleting. <code>incrementPendingActionRetry</code> records retry count and a bounded error description.</li>
 </ul>
 
@@ -358,8 +358,9 @@ Migration <code>006_driver_location_idempotency.sql</code> adds location key/has
 columns and a partial unique driver/key index. Identical keyed samples replay
 the original location; changed payloads return 409. Latest reads order by capture
 time so delayed offline points do not replace newer observations. The separate
-token-protected Traccar endpoint is unchanged. Neither migration 005 nor 006 has
-been applied to the running application database.
+token-protected Traccar endpoint is unchanged. Migrations 005 and 006 were applied
+atomically to the active test-backend database on 2026-10-03 after verified
+database/uploads backups; the updated backend and frontend were deployed.
 </p>
 <p>
 Focused location tests passed on disposable PostgreSQL for session identity,
@@ -375,9 +376,14 @@ and signature uploads replayed 200 with the same media URL; changed bytes return
 replayed the same response, rejected changed barcodes, and preserved
 <code>manually_checked_at</code>. Events/comments replayed the same row, rejected
 changed text, and enforced 401/403 access controls with session-derived authors.
-All test containers were discarded, so the running application database has not
-received the migration. These endpoint tests do not validate the complete offline
-workflow end to end.
+The isolated endpoint tests were followed by a deployed browser acceptance test
+using a dedicated driver, route, delivery, and packages in the active test database.
+Eight queued scan/manual, text, media, status, and GPS actions survived real offline
+reload, synced automatically on reconnect, and replayed without duplicate effects.
+Reset followed by completion passed with a frozen clock after fixing equal-millisecond
+FIFO ordering. Regression tests covered concurrent writes, reversed UUID order,
+and reload persistence. Test records/uploads were removed; original data counts
+were preserved. The browser ran in an isolated context, without touching users' queues.
 </p>
 
 <div class="warn">
@@ -386,8 +392,9 @@ cross-driver reads through the application API but does not encrypt IndexedDB.
 Photos, customer addresses, routes, and pending actions remain in the browser
 profile until browser data is cleared. Use managed devices and define retention
 before production. Browser GPS polling is not native background tracking and can
-be suspended while the phone is locked or another app is active. The complete offline
-workflow has not been validated end to end with migrations 005 and 006 applied.
+be suspended while the phone is locked or another app is active. Deployed browser
+acceptance passed with migrations 005/006; practical phone/device acceptance is
+still required before production approval.
 </div>
 
 <h4>iPhone API inventory scope</h4>

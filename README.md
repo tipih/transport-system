@@ -266,9 +266,8 @@ integration-tested against a disposable PostgreSQL database with migration 005
 applied. Same-key requests replayed the original response; changed payloads
 returned 409. Media retries produced one audit row and one file; package scans
 preserved manual intent; comments/events derived author identity from the session.
-Anonymous reads returned 401 and cross-driver reads returned 403. The test database
-was discarded; migration 005 has not been applied to the running application DB.
-The complete offline workflow remains untested end to end.
+Anonymous reads returned 401 and cross-driver reads returned 403. These isolated
+endpoint tests were followed by the deployed test-backend acceptance test below.
 
 Location writes require a driver session and derive driver identity from it, not
 from body fields. A supplied route must belong to that driver. Each sample keeps
@@ -284,9 +283,25 @@ route ownership, capture timestamp, replay/conflicts, concurrent deduplication,
 input validation, and protected/latest reads. A browser test confirmed actual
 IndexedDB persistence across reload, driver isolation, and same-key/timestamp
 replay before deletion. Failure-path checks retained points on 401/409/500 and
-invalid success responses. Migrations 005/006 have not been applied to the running
-application database. The complete offline workflow still needs an end-to-end
-acceptance test against a database with both migrations applied.
+invalid success responses.
+
+On 2026-10-03, migrations 005/006 were applied atomically to the active
+`transport_test_db` after a verified database/uploads backup, and backend/frontend
+were deployed. An isolated browser context over `https://rahrnet.duckdns.org/`
+queued eight actions through the app's handlers: barcode/manual package scans,
+event, comment, photo, signature, delivery status, and location. All survived a
+real offline reload, synced automatically on reconnect, and replayed with their
+original keys without duplicate database effects. Offline reset followed by
+completion also passed with a deliberately frozen clock.
+
+That acceptance test exposed equal-millisecond queue ordering: IndexedDB's UUID
+order could reverse two status actions. `enqueueAction` now assigns strictly
+increasing per-driver `createdAt` values inside the same write transaction.
+The original GPS capture timestamp is unchanged. Regression checks covered equal
+timestamps, reversed UUID order, concurrent transactions, and reload persistence.
+The frontend shell cache is version 16. Dedicated test records/uploads were
+removed; original counts remain 3 drivers, 30 routes, 900 stops, and 2700 packages.
+Phone/device acceptance and native background GPS behavior remain separate checks.
 
 ## System monitoring
 
