@@ -79,7 +79,7 @@ async function updateTrackingLocation() {
         }
         trackingMap.setView(point, Math.max(trackingMap.getZoom(), 14));
 
-        const updatedAt = new Date(location.recorded_at).toLocaleTimeString('da-DK', {
+        const updatedAt = new Date(location.recorded_at).toLocaleTimeString(I18n.locale, {
             hour: '2-digit',
             minute: '2-digit'
         });

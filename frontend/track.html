@@ -11,18 +11,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Følg levering</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-    <link rel="stylesheet" href="track.css?v=customer-tracking-1">
+    <link rel="stylesheet" href="track.css?v=customer-tracking-2">
 </head>
 <body>
     <main class="tracking-page">
         <section class="tracking-panel" aria-live="polite">
-            <h1>Følg levering</h1>
+            <div class="tracking-heading">
+                <h1>Følg levering</h1>
+                <select class="language-select" data-language-selector aria-label="Sprog">
+                    <option value="da">Dansk</option>
+                    <option value="sv">Svenska</option>
+                    <option value="pl">Polski</option>
+                    <option value="ar">العربية</option>
+                </select>
+            </div>
             <p id="trackingStatus">Kontrollerer tracking-link...</p>
         </section>
         <div id="trackingMap" class="tracking-map" aria-label="Kort med seneste chaufførposition"></div>
     </main>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="track.js?v=customer-tracking-1"></script>
+    <script src="i18n.js?v=frontend-i18n-2"></script>
+    <script src="track.js?v=customer-tracking-2"></script>
 </body>
 </html>

@@ -44,6 +44,23 @@ body {
     padding: 24px;
 }
 
+.monitor-header-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.language-select {
+    min-height: 40px;
+    max-width: 100%;
+    padding: 0 10px;
+    border: 1px solid var(--monitor-border);
+    border-radius: 6px;
+    color: var(--monitor-ink);
+    background: var(--monitor-surface);
+    font: inherit;
+}
+
 .eyebrow {
     margin: 0 0 6px;
     color: var(--monitor-accent);
@@ -163,6 +180,7 @@ h1 {
 @media (max-width: 480px) {
     .monitor-page { width: min(100% - 20px, 960px); padding-top: 10px; }
     .monitor-header { align-items: flex-start; flex-direction: column; }
+    .monitor-header-tools { width: 100%; justify-content: space-between; flex-wrap: wrap; }
     .access-row { flex-direction: column; }
     .access-row button { min-height: 44px; }
     .metrics-grid { gap: 10px; }

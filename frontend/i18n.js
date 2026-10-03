@@ -1,6 +1,7 @@
 const DRIVER_TRANSLATIONS = {
     'Sprog:': ['Språk:', 'Język:', 'اللغة:'],
     Sprog: ['Språk', 'Język', 'اللغة'],
+    'Chauffør og pinkode skal udfyldes': ['Förare och PIN-kod måste fyllas i', 'Należy podać kierowcę i kod PIN', 'يجب إدخال السائق ورمز PIN'],
     'Transport Chauffør App': ['Transportörsapp', 'Aplikacja transportowa', 'تطبيق النقل'],
     'Chauffør Login': ['Förarloggning', 'Logowanie kierowcy', 'تسجيل دخول السائق'],
     'Vælg Chauffør:': ['Välj förare:', 'Wybierz kierowcę:', 'اختر السائق:'],
@@ -189,7 +190,30 @@ const DRIVER_TRANSLATIONS = {
     AFSLUTTET: ['AVSLUTAD', 'ZAKOŃCZONO', 'مكتمل'],
     'Lars Jensen (Chauffør 1)': ['Lars Jensen (Förare 1)', 'Lars Jensen (Kierowca 1)', 'لارس ينسن (السائق 1)'],
     'Mette Hansen (Chauffør 2)': ['Mette Hansen (Förare 2)', 'Mette Hansen (Kierowca 2)', 'ميتّه هانسن (السائق 2)'],
-    'Anders Nielsen (Chauffør 3)': ['Anders Nielsen (Förare 3)', 'Anders Nielsen (Kierowca 3)', 'أندرس نيلسن (السائق 3)']
+    'Anders Nielsen (Chauffør 3)': ['Anders Nielsen (Förare 3)', 'Anders Nielsen (Kierowca 3)', 'أندرس نيلسن (السائق 3)'],
+    Systemovervågning: ['Systemövervakning', 'Monitor systemu', 'مراقبة النظام'],
+    'Ikke forbundet': ['Inte ansluten', 'Niepołączono', 'غير متصل'],
+    Forbundet: ['Ansluten', 'Połączono', 'متصل'],
+    'Monitor-token': ['Övervakningstoken', 'Token monitora', 'رمز مراقبة النظام'],
+    'Indtast monitor-token': ['Ange övervakningstoken', 'Wpisz token monitora', 'أدخل رمز مراقبة النظام'],
+    Forbind: ['Anslut', 'Połącz', 'اتصال'],
+    Diskplads: ['Diskutrymme', 'Miejsce na dysku', 'مساحة القرص'],
+    'Monitor-adgang nægtet': ['Åtkomst till övervakningen nekad', 'Odmowa dostępu do monitora', 'تم رفض الوصول إلى المراقبة'],
+    'Monitor-metrics er midlertidigt utilgængelige': ['Övervakningsvärden är tillfälligt otillgängliga', 'Metryki monitora są tymczasowo niedostępne', 'مقاييس المراقبة غير متاحة مؤقتًا'],
+    'Monitor kunne ikke hentes': ['Det gick inte att hämta övervakningen', 'Nie udało się pobrać monitora', 'تعذر تحميل بيانات المراقبة'],
+    'Senest opdateret:': ['Senast uppdaterad:', 'Ostatnia aktualizacja:', 'آخر تحديث:'],
+    'Følg levering': ['Följ leveransen', 'Śledź dostawę', 'تتبع التسليم'],
+    'Kort med seneste chaufførposition': ['Karta med förarens senaste position', 'Mapa z ostatnią pozycją kierowcy', 'خريطة بآخر موقع للسائق'],
+    'Kontrollerer tracking-link...': ['Kontrollerar spårningslänken...', 'Sprawdzanie linku śledzenia...', 'جارٍ التحقق من رابط التتبع...'],
+    'Tracking-linket mangler eller er ikke gyldigt.': ['Spårningslänken saknas eller är ogiltig.', 'Brak linku śledzenia lub jest on nieprawidłowy.', 'رابط التتبع مفقود أو غير صالح.'],
+    'Tracking-linket er udløbet eller ikke gyldigt.': ['Spårningslänken har gått ut eller är ogiltig.', 'Link śledzenia wygasł lub jest nieprawidłowy.', 'انتهت صلاحية رابط التتبع أو أنه غير صالح.'],
+    'Chaufførens position er endnu ikke modtaget.': ['Förarens position har inte tagits emot ännu.', 'Nie otrzymano jeszcze pozycji kierowcy.', 'لم يتم استلام موقع السائق بعد.'],
+    'Tracking er midlertidigt utilgængelig.': ['Spårningen är tillfälligt otillgänglig.', 'Śledzenie jest tymczasowo niedostępne.', 'التتبع غير متاح مؤقتًا.'],
+    'Nøjagtighed ca.': ['Noggrannhet cirka', 'Dokładność około', 'الدقة حوالي'],
+    'Database': ['Databas', 'Baza danych', 'قاعدة البيانات'],
+    'Zoom in': ['Zooma in', 'Powiększ', 'تكبير'],
+    'Zoom out': ['Zooma ut', 'Pomniejsz', 'تصغير'],
+    '© OpenStreetMap-bidragsydere': ['© OpenStreetMap-bidragsgivare', '© współtwórcy OpenStreetMap', '© مساهمو OpenStreetMap']
 };
 
 const SUPPORTED_FRONTEND_LANGUAGES = ['da', 'sv', 'pl', 'ar'];
@@ -233,6 +257,12 @@ const I18n = {
     translatePattern(source) {
         const translations = {
             sv: [
+                [/^(\d+) cores, load (.+)$/, '$1 kärnor, belastning $2'],
+                [/^(\d+) MB fri \((.+)\)$/, '$1 MB ledigt ($2)'],
+                [/^(\d+) aktive forbindelser$/, '$1 aktiva anslutningar'],
+                [/^(\d+)% brugt$/, '$1% använt'],
+                [/^Senest opdateret: (.+)$/, 'Senast uppdaterad: $1'],
+                [/^Senest opdateret kl\. (.+?)(, nøjagtighed ca\. (\d+) m)?$/, (_, time, accuracy, meters) => `Senast uppdaterad kl. ${time}${meters ? `, noggrannhet cirka ${meters} m` : ''}`],
                 [/^Åbn tur #(\d+)$/, 'Öppna rutt #$1'],
                 [/^Tur #(\d+) \| Dato: (.+)$/, 'Rutt #$1 | Datum: $2'],
                 [/^Aktiv Tur #(\d+) \((.+)\)$/, 'Aktiv rutt #$1 ($2)'],
@@ -245,6 +275,21 @@ const I18n = {
                 [/^(\d+) af (\d+) kolli scannet$/, '$1 av $2 kolli skannade']
             ],
             pl: [
+                [/^(\d+) cores, load (.+)$/, '$1 rdzenie, obciążenie $2'],
+                [/^(\d+) MB fri \((.+)\)$/, '$1 MB wolne ($2)'],
+                [/^(\d+) aktive forbindelser$/, (_, count) => {
+                    const value = Number(count);
+                    const lastTwo = value % 100;
+                    const lastDigit = value % 10;
+                    if (value === 1) return `${count} aktywne połączenie`;
+                    if (lastTwo < 12 || lastTwo > 14) {
+                        if (lastDigit >= 2 && lastDigit <= 4) return `${count} aktywne połączenia`;
+                    }
+                    return `${count} aktywnych połączeń`;
+                }],
+                [/^(\d+)% brugt$/, '$1% użyto'],
+                [/^Senest opdateret: (.+)$/, 'Ostatnia aktualizacja: $1'],
+                [/^Senest opdateret kl\. (.+?)(, nøjagtighed ca\. (\d+) m)?$/, (_, time, accuracy, meters) => `Ostatnia aktualizacja o ${time}${meters ? `, dokładność około ${meters} m` : ''}`],
                 [/^Åbn tur #(\d+)$/, 'Otwórz trasę #$1'],
                 [/^Tur #(\d+) \| Dato: (.+)$/, 'Trasa #$1 | Data: $2'],
                 [/^Aktiv Tur #(\d+) \((.+)\)$/, 'Aktywna trasa #$1 ($2)'],
@@ -257,6 +302,12 @@ const I18n = {
                 [/^(\d+) af (\d+) kolli scannet$/, 'Zeskanowano $1 z $2 paczek']
             ],
             ar: [
+                [/^(\d+) cores, load (.+)$/, '$1 نوى، الحمل $2'],
+                [/^(\d+) MB fri \((.+)\)$/, '$1 MB متاح ($2)'],
+                [/^(\d+) aktive forbindelser$/, '$1 اتصالات نشطة'],
+                [/^(\d+)% brugt$/, '$1٪ مستخدم'],
+                [/^Senest opdateret: (.+)$/, 'آخر تحديث: $1'],
+                [/^Senest opdateret kl\. (.+?)(, nøjagtighed ca\. (\d+) m)?$/, (_, time, accuracy, meters) => `آخر تحديث الساعة ${time}${meters ? `، الدقة حوالي ${meters} م` : ''}`],
                 [/^Åbn tur #(\d+)$/, 'فتح المسار رقم $1'],
                 [/^Tur #(\d+) \| Dato: (.+)$/, 'المسار رقم $1 | التاريخ: $2'],
                 [/^Aktiv Tur #(\d+) \((.+)\)$/, 'المسار النشط رقم $1 ($2)'],

@@ -31,6 +31,24 @@ body {
     border-bottom: 1px solid #d7e1e6;
 }
 
+.tracking-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.language-select {
+    min-height: 40px;
+    max-width: 100%;
+    padding: 0 10px;
+    border: 1px solid #d7e1e6;
+    border-radius: 6px;
+    color: var(--tracking-ink);
+    background: var(--tracking-panel);
+    font: inherit;
+}
+
 .tracking-panel h1 {
     margin: 0;
     color: var(--tracking-accent);
@@ -49,6 +67,10 @@ body {
 @media (max-width: 600px) {
     .tracking-panel {
         padding: 16px;
+    }
+
+    .tracking-heading {
+        align-items: flex-start;
     }
 
     .tracking-map {

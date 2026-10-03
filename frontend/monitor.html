@@ -10,7 +10,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Systemovervågning</title>
-    <link rel="stylesheet" href="monitor.css?v=monitor-1">
+    <link rel="stylesheet" href="monitor.css?v=monitor-2">
 </head>
 <body>
     <main class="monitor-page">
@@ -19,7 +19,15 @@
                 <p class="eyebrow">Transport system</p>
                 <h1>Systemovervågning</h1>
             </div>
-            <span id="monitorState" class="state state-unknown">Ikke forbundet</span>
+            <div class="monitor-header-tools">
+                <select class="language-select" data-language-selector aria-label="Sprog">
+                    <option value="da">Dansk</option>
+                    <option value="sv">Svenska</option>
+                    <option value="pl">Polski</option>
+                    <option value="ar">العربية</option>
+                </select>
+                <span id="monitorState" class="state state-unknown">Ikke forbundet</span>
+            </div>
         </header>
 
         <section id="accessPanel" class="access-panel">
@@ -56,6 +64,7 @@
 
         <footer id="updatedAt" class="updated-at"></footer>
     </main>
-    <script src="monitor.js?v=monitor-1"></script>
+    <script src="i18n.js?v=frontend-i18n-2"></script>
+    <script src="monitor.js?v=monitor-2"></script>
 </body>
 </html>

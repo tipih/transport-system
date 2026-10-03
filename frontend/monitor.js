@@ -35,7 +35,7 @@ function renderMetrics(metrics) {
     document.getElementById('diskDetail').textContent = `${metrics.disk.free_mb} MB fri (${metrics.disk.path})`;
     document.getElementById('databaseValue').textContent = `${metrics.database.size_mb} MB`;
     document.getElementById('databaseDetail').textContent = `${metrics.database.active_connections} aktive forbindelser`;
-    updatedAt.textContent = `Senest opdateret: ${new Date(metrics.collected_at).toLocaleTimeString('da-DK')}`;
+    updatedAt.textContent = `Senest opdateret: ${new Date(metrics.collected_at).toLocaleTimeString(I18n.locale)}`;
 }
 
 // Stops polling after authentication fails or the backend becomes unavailable.
