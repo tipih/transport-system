@@ -52,6 +52,7 @@
         main.content { margin-top: calc(var(--header-height) + 16px); padding: 0 16px; max-width: 600px; margin-left: auto; margin-right: auto; }
         .card { background: var(--card-bg); border-radius: 10px; padding: 16px; margin-bottom: 12px; border: 1px solid var(--border); box-shadow: 0 2px 4px rgba(0,0,0,0.02); }
         .stop-completed { border-left: 5px solid var(--success); }
+        .delivery-sync-marker { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-right: 4px; border: 1px solid #b45309; border-radius: 50%; background: #fff7ed; color: #92400e; font-size: 12px; font-weight: 800; vertical-align: middle; }
         .btn { display: block; width: 100%; padding: 12px 0; margin-top: 10px; border: none; border-radius: 6px; font-size: 15px; font-weight: bold; cursor: pointer; text-align: center; color: white; background-color: #0069d9; }
         .btn-purple { background-color: #6f42c1; }
         .btn-green { background-color: var(--success); }

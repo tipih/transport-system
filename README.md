@@ -191,7 +191,7 @@ sent to the server or kept in the pending-action queue.
 ### IndexedDB schema and functions
 
 `frontend/offline-db.js` exposes `window.OfflineDB`. The database name is
-`transport-driver-offline`; the current schema version is `3`. Its object stores
+`transport-driver-offline`; the current schema version is `4`. Its object stores
 and keys are:
 
 | Store | Key/index | Data and purpose |
@@ -200,6 +200,7 @@ and keys are:
 | `routeStops` | `routeKey` (`driverId:routeId`) | Last stop list for a driver's route. |
 | `packageLists` | `deliveryKey` (`driverId:deliveryId`) | Last package list for a delivery. |
 | `manualPackageChecks` | `deliveryKey` | Package IDs manually checked while offline. |
+| `deliverySignatures` | `deliveryKey` (`driverId:deliveryId`) | Confirmed signature PNG Blob, source URL, ETag, cache ID, and timestamp; retained after sync. |
 | `pendingActions` | `id`; indexes `driverId`, `createdAt` | Pending writes, including Blob payloads and retry metadata. |
 
 The module's public functions are:
@@ -207,6 +208,7 @@ The module's public functions are:
 - `saveRoutes(driverId, routes)` / `getRoutes(driverId)`: write/read the driver's route list.
 - `saveStops(driverId, routeId, stops)` / `getStops(driverId, routeId)`: write/read route stops.
 - `savePackages(driverId, deliveryId, packages)` / `getPackages(driverId, deliveryId)`: write/read one delivery's cached packages.
+- `saveSignatureCache` / `getSignatureCache`: write/read confirmed signature bytes independently of the pending queue.
 - `saveManualCheck`, `getManualChecks`, `clearManualCheck`, `clearManualChecks`: persist or remove local package-check state.
 - `enqueueAction(action)` / `getPendingActions(driverId)`: persist and chronologically list writes for one driver.
 - `removePendingAction(driverId, actionId)`: remove only when the record belongs to that driver.
@@ -247,6 +249,59 @@ returns to login; other permanent 4xx responses keep it and stop the current pas
 with exponential delays capped at 30 seconds and five automatic retries. If a
 pass fails, already-confirmed media actions stay removed and later actions remain in
 IndexedDB. Unsupported action types stop the pass and remain queued.
+
+Camera photos are copied to an independent File before resetting the camera input;
+media replay reads the queued bytes into a fresh Blob before building multipart
+data. Unreadable or rejected uploads remain queued with concrete error metadata.
+A new reconnect/startup trigger may retry an exhausted photo record, without
+extending the automatic retry loop. The original key and bytes are preserved.
+The user confirmed photo synchronization and server-image persistence after an
+online reload on 2026-10-05. Focused regressions can be run with:
+
+```bash
+docker run --rm -v "$PWD:/workspace:ro" node:20-alpine node --test /workspace/scripts/test-offline-photo.js
+```
+
+Driver views overlay pending records on server/cached stops without altering the
+stored server rows. A captured local photo or signature immediately checks its action and
+can be previewed from its IndexedDB Blob, including after offline reload. Locally
+scanned packages and the local photo permit completion; queued completion/reset is
+shown locally with a small `!` on the affected delivery until all its actions sync.
+Rejected photo/status requests remain queued instead of blocking the workflow.
+Sync failures do not display a global error banner or move the driver to another
+delivery. Photo capture uses no offline confirmation popup. Authentication checks
+and server-side ownership rules are unchanged; no queued data is automatically discarded.
+
+On the stop list, the completed-delivery button only opens the delivery detail;
+it does not reset status or remove the photo. Explicit reset inside the delivery
+detail remains a separate action.
+
+Opening a route online now prepares its delivery package caches before displaying
+the stop list. Preparation reuses valid cached lists, refreshes changed package/scan
+counts, shares concurrent preparation passes, and runs at most three parallel
+package requests. Package scanning reads the cache directly while offline; missing
+data shows a specific offline-preparation message. Open the route online and let
+the stop list load before enabling airplane mode. Downloading all assigned routes
+immediately after login and offline support for the separate route-wide pick-list
+workflow remain outside this change.
+
+Signature bytes now remain in the separate driver-scoped cache after successful
+direct uploads or queued replay. Existing protected server signatures are also
+downloaded during online route loading; matching ETags avoid unnecessary cache
+rewrites. Offline views therefore use a local Blob even when the pending queue is
+empty, not a server URL that needs connectivity. The version-3 to version-4 upgrade
+adds the signature store without deleting pending actions or existing caches.
+Confirmed signatures remain until overwritten or browser storage is cleared;
+device retention policy must cover this data. Browser regression tests verify
+existing server signatures offline and sync followed by offline reload, with exact
+PNG-byte preservation and upgrade-sentinel preservation.
+
+Optional browser regressions cover mobile/desktop previews, failure recovery,
+continued delivery, queue persistence, and marker removal after successful sync:
+
+```bash
+docker run --rm -v "$PWD:/workspace:ro" -e RUN_BROWSER_TESTS=1 mcr.microsoft.com/playwright:v1.51.1-noble sh -c 'npm install --prefix /tmp/ui-test playwright@1.51.1 && NODE_PATH=/tmp/ui-test/node_modules node --test /workspace/scripts/test-offline-photo.js'
+```
 
 The photo/status, signature, package-scan, event, and comment endpoints reserve keys by
 `(driver_id, idempotency_key)` in `delivery_idempotency_keys`. Request fingerprints

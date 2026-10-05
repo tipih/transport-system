@@ -1,15 +1,15 @@
-const CACHE_NAME = 'transport-driver-shell-v16';
+const CACHE_NAME = 'transport-driver-shell-v21';
 const APP_SHELL_URLS = [
     '/',
     '/index.html',
-    '/styles.css?v=delivery-events-6',
-    '/i18n.js?v=frontend-i18n-9',
-    '/offline-db.js?v=offline-db-4',
+    '/styles.css?v=delivery-events-7',
+    '/i18n.js?v=frontend-i18n-11',
+    '/offline-db.js?v=offline-db-5',
     '/state.js?v=frontend-state-1',
     '/location.js?v=frontend-location-3',
-    '/sync-manager.js?v=sync-manager-7',
-    '/app.js?v=delivery-events-24',
-    '/scanner.js?v=frontend-scanner-4'
+    '/sync-manager.js?v=sync-manager-9',
+    '/app.js?v=delivery-events-29',
+    '/scanner.js?v=frontend-scanner-6'
 ];
 
 // Preloads the versioned driver shell before this worker becomes active.

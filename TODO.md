@@ -8,15 +8,17 @@
 - [x] Detect `navigator.onLine` changes and show a translated offline header indicator
 - [x] Trigger supported-action synchronization on reconnect and authenticated app startup
 - [ ] Handle graceful degradation when offline (show "Lagret offline" messages)
-   - [x] Show a pending-sync message when a photo, signature, or scan is stored offline
+   - [x] Mark pending deliveries with a small indicator; store photos without an offline confirmation popup
 
 ### IndexedDB & Persistent Storage
 - [x] Create `frontend/offline-db.js` module for IndexedDB operations
 - [x] Cache each driver's route list in IndexedDB, partitioned by driver
 - [x] Store delivery stops in IndexedDB as backup (prevents loss on page reload)
 - [ ] Prefetch and cache stops and packages for relevant assigned routes while online after login, so routes need not be opened before offline use
+- [x] Prepare delivery package caches when the selected route opens online, with bounded requests and cache freshness checks
 - [x] Store delivery photos as blobs in IndexedDB when offline
 - [x] Store signatures as PNG blobs in IndexedDB when offline
+- [x] Retain confirmed signature PNGs after sync and cache existing server signatures for offline viewing
 - [x] Store pending delivery completion/reset (LEVERET/VENTER) in offline queue
 - [x] Store pending package scans in offline queue after cached-barcode validation
 - [x] Store pending comments and events in offline queue
@@ -52,9 +54,12 @@
    - [x] Show translated pending-sync messages when media, scans, comments, or events are queued
    - [x] Show "Synkroniserer..." while supported actions are syncing
    - [x] Show "Synkroniseret" after queued media/scans sync successfully
+   - [x] Replace global sync-failure text with a per-delivery pending/partial-sync indicator; keep delivery usable
 - [ ] Update delivery action checklist to work offline
    - [x] Photo upload → can take photo, stored locally if offline
+   - [x] Show local photo checkmarks/previews immediately and after reload; allow local completion while sync is pending
    - [x] Signature → can draw, stored locally if offline
+   - [x] Show queued signature checkmarks/previews in detail and signature views, including after offline reload
    - [x] Package scan → validate cached barcode or queue explicit manual check offline
 
 ### Backend API Changes (Minimal)
@@ -80,7 +85,13 @@
 - [x] Test offline signature capture, persistence, and queued replay with its original key
 - [x] Test cached barcode/manual package queueing and sync key/manual-intent preservation
 - [x] Test event/comment offline queueing and same-key replay
-- [x] Test camera photo queueing on offline/network failure; HTTP errors are not queued
+- [x] Test camera photo queueing on offline/network failure and rejected uploads; preserve original keys
+- [x] Test camera-file copying before input reset, byte-preserving multipart replay, concrete photo errors, and bounded recovery after exhausted retries
+- [x] User confirmed photo synchronization and server image visibility after an online reload
+- [x] Browser-test mobile/desktop local photo checks/previews, nonblocking sync failures, continued delivery, reload persistence, and successful sync recovery
+- [x] Browser-test automatic package caching before the scanner is opened and visible drawn signatures offline, across reload and subsequent sync
+- [x] Test empty-queue offline signature viewing after sync/reload and preserve queued data during IndexedDB v3-to-v4 upgrade
+- [x] Make the completed-stop list button navigation-only; preserve photo/status/queue offline and after confirmed online delivery
 - [x] Test same-key replay, payload conflicts, and driver-scoped idempotency
 - [x] Integration-test the photo endpoint on disposable PostgreSQL: replay, 409 conflict, one audit row, one upload file
 - [x] Integration-test the signature endpoint on disposable PostgreSQL: replay, 409 conflict, one audit row, one upload file

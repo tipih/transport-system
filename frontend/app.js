@@ -17,6 +17,106 @@
 
     //#region Bootstrap and clock
 
+        let pendingDeliveryActions = [];
+        const pendingPhotoUrls = new Map();
+        const pendingSignatureUrls = new Map();
+        const cachedSignatureUrls = new Map();
+        const locallyScannedDeliveries = new Set();
+
+        // Rebuilds local preview/checklist state from the driver's durable queue.
+        async function refreshPendingDeliveryState() {
+            if (!currentDriver) return;
+            const driverId = currentDriver.driver_id;
+            const actions = await OfflineDB.getPendingActions(driverId).catch(error => {
+                console.warn('Pending delivery state could not be loaded:', error);
+                return pendingDeliveryActions.filter(action => String(action.driverId) === String(driverId));
+            });
+            if (String(currentDriver?.driver_id) !== String(driverId)) return;
+            pendingDeliveryActions = actions.filter(action => action.deliveryId != null);
+            const mediaIds = new Set();
+            for (const action of pendingDeliveryActions) {
+                const media = action.actionType === 'delivery-photo' ? action.data?.photo :
+                    action.actionType === 'delivery-signature' ? action.data?.signature : null;
+                const urls = action.actionType === 'delivery-photo' ? pendingPhotoUrls : pendingSignatureUrls;
+                if (!(media instanceof Blob)) continue;
+                mediaIds.add(action.id);
+                if (!urls.has(action.id)) {
+                    urls.set(action.id, URL.createObjectURL(media));
+                }
+            }
+            for (const urls of [pendingPhotoUrls, pendingSignatureUrls]) {
+                for (const [actionId, url] of urls) {
+                    if (mediaIds.has(actionId)) continue;
+                    URL.revokeObjectURL(url);
+                    urls.delete(actionId);
+                }
+            }
+            const cachedKeys = new Set();
+            for (const stop of currentStops) {
+                const deliveryId = stop.delivery_id || stop.id;
+                const key = `${driverId}:${deliveryId}`;
+                const cached = await OfflineDB.getSignatureCache(driverId, deliveryId).catch(() => null);
+                if (String(currentDriver?.driver_id) !== String(driverId)) return;
+                if (!(cached?.signature instanceof Blob)) continue;
+                cachedKeys.add(key);
+                const previous = cachedSignatureUrls.get(key);
+                if (previous?.cacheId !== cached.cacheId) {
+                    if (previous) URL.revokeObjectURL(previous.url);
+                    cachedSignatureUrls.set(key, { cacheId: cached.cacheId, url: URL.createObjectURL(cached.signature) });
+                }
+            }
+            for (const [key, cached] of cachedSignatureUrls) {
+                if (cachedKeys.has(key)) continue;
+                URL.revokeObjectURL(cached.url);
+                cachedSignatureUrls.delete(key);
+            }
+            locallyScannedDeliveries.clear();
+            const deliveryIds = new Set(pendingDeliveryActions
+                .filter(action => action.actionType === 'package-scan')
+                .map(action => String(action.deliveryId)));
+            for (const deliveryId of deliveryIds) {
+                const packages = await OfflineDB.getPackages(driverId, deliveryId).catch(() => null);
+                const scannedIds = new Set(pendingDeliveryActions
+                    .filter(action => action.actionType === 'package-scan' && String(action.deliveryId) === deliveryId)
+                    .map(action => String(action.data.packageId)));
+                if (packages?.length && packages.every(item =>
+                    item.status === 'SCANNED' || scannedIds.has(String(item.package_id)))) {
+                    locallyScannedDeliveries.add(deliveryId);
+                }
+            }
+        }
+
+        // Overlays pending intent without modifying the cached/server stop row.
+        function deliveryPresentation(stop) {
+            const deliveryId = String(stop.delivery_id || stop.id);
+            const actions = pendingDeliveryActions.filter(action => String(action.deliveryId) === deliveryId);
+            const presented = { ...stop, pendingSync: actions.length > 0 };
+            const cachedSignature = cachedSignatureUrls.get(`${currentDriver?.driver_id}:${deliveryId}`);
+            if (cachedSignature) presented.signature_url = cachedSignature.url;
+            for (const action of actions) {
+                if (action.actionType === 'delivery-photo') {
+                    presented.photo_url = pendingPhotoUrls.get(action.id) || presented.photo_url;
+                } else if (action.actionType === 'delivery-signature') {
+                    presented.signature_url = pendingSignatureUrls.get(action.id) || presented.signature_url;
+                } else if (action.actionType === 'delivery-status') {
+                    presented.status = action.data.status;
+                    if (action.data.status === 'VENTER') presented.photo_url = null;
+                } else if (action.actionType === 'delivery-event') {
+                    presented.event_count = Number(presented.event_count || 0) + 1;
+                } else if (action.actionType === 'delivery-comment') {
+                    presented.comment_count = Number(presented.comment_count || 0) + 1;
+                }
+            }
+            return presented;
+        }
+
+        function deliverySyncMarker(stop) {
+            const label = I18n.translate('Afventer synkronisering');
+            return stop.pendingSync
+                ? `<span class="delivery-sync-marker" role="img" aria-label="${label}" title="${label}">!</span>`
+                : '';
+        }
+
         // Shows the offline badge only while the browser reports no connection.
         function updateConnectivityStatus() {
             const status = document.getElementById('connectivityStatus');
@@ -31,14 +131,19 @@
         updateConnectivityStatus();
 
         // Renders sync lifecycle events in the shared header status control.
-        window.addEventListener('offline-sync-state', event => {
+        window.addEventListener('offline-sync-state', async event => {
+            if (event.detail.state === 'failed') {
+                updateConnectivityStatus();
+                await refreshPendingDeliveryState();
+                refreshVisibleDelivery();
+                return;
+            }
             const status = document.getElementById('connectivityStatus');
             const messages = {
                 syncing: 'Synkroniserer...',
-                synced: 'Synkroniseret',
-                failed: 'Synkronisering fejlede'
+                synced: 'Synkroniseret'
             };
-            status.textContent = I18n.translate(messages[event.detail.state] || 'Synkronisering fejlede');
+            status.textContent = I18n.translate(messages[event.detail.state] || '');
             status.hidden = false;
 
             if (event.detail.state === 'synced') {
@@ -60,12 +165,7 @@
                 return;
             }
             if (actionType === 'delivery-status') {
-                await loadStops(routeId);
-                showStopsList();
-                return;
-            }
-            if (actionType === 'delivery-status') {
-                showStopsList();
+                refreshVisibleDelivery();
                 return;
             }
             if (actionType === 'delivery-event') {
@@ -86,7 +186,7 @@
                 return;
             }
             if (['delivery-photo', 'delivery-signature'].includes(actionType)) {
-                showDeliveryActions(deliveryId);
+                refreshVisibleDelivery();
             }
         });
 
@@ -827,39 +927,134 @@
             loadRoutes();
         }
 
-        // Fetches a route's stops and renders their delivery status and actions.
+        const routePackagePreparation = new Map();
+
+        const signatureDownloads = new Map();
+
+        // Downloads protected signature bytes while online instead of caching only a URL.
+        function cacheServerSignature(driverId, deliveryId, sourceUrl) {
+            const key = `${driverId}:${deliveryId}:${sourceUrl}`;
+            if (signatureDownloads.has(key)) return signatureDownloads.get(key);
+            const download = (async () => {
+                try {
+                    const cached = await OfflineDB.getSignatureCache(driverId, deliveryId);
+                    const response = await fetch(sourceUrl, { credentials: 'same-origin', cache: 'no-cache' });
+                    if (response.status === 401) {
+                        handleSessionExpired();
+                        return;
+                    }
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const etag = response.headers.get('ETag');
+                    if (etag && cached?.sourceUrl === sourceUrl && cached.etag === etag) return;
+                    const signature = await response.blob();
+                    await OfflineDB.saveSignatureCache(driverId, deliveryId, signature, sourceUrl, etag);
+                } catch (error) {
+                    console.warn('Server signature could not be cached:', deliveryId, error);
+                }
+            })().finally(() => signatureDownloads.delete(key));
+            signatureDownloads.set(key, download);
+            return download;
+        }
+
+        // Prepares existing signatures for offline viewing with bounded downloads.
+        async function prepareRouteSignatures(driverId, stops) {
+            const remaining = stops.filter(stop => stop.signature_url);
+            const worker = async () => {
+                while (remaining.length && navigator.onLine && String(currentDriver?.driver_id) === String(driverId)) {
+                    const stop = remaining.shift();
+                    await cacheServerSignature(driverId, stop.delivery_id || stop.id, stop.signature_url);
+                }
+            };
+            await Promise.all(Array.from({ length: Math.min(3, remaining.length) }, worker));
+        }
+
+        // Prepares the selected route's package caches with bounded parallel reads.
+        function prepareRoutePackages(driverId, routeId, stops) {
+            const key = `${driverId}:${routeId}`;
+            if (routePackagePreparation.has(key)) return routePackagePreparation.get(key);
+            const remaining = [...stops];
+            const worker = async () => {
+                while (remaining.length && navigator.onLine && String(currentDriver?.driver_id) === String(driverId)) {
+                    const stop = remaining.shift();
+                    const deliveryId = stop.delivery_id || stop.id;
+                    try {
+                        const cached = await OfflineDB.getPackages(driverId, deliveryId);
+                        const expectedCount = Number(stop.package_count ?? stop.packages_count ?? 0);
+                        const expectedScanned = Number(stop.package_scanned_count);
+                        const cachedScanned = cached?.filter(item => String(item.status).toUpperCase() === 'SCANNED').length;
+                        if (cached !== null && cached.length === expectedCount &&
+                            (!Number.isFinite(expectedScanned) || cachedScanned === expectedScanned)) continue;
+                        const response = await fetch(`/api/deliveries/${encodeURIComponent(deliveryId)}/packages`);
+                        if (response.status === 401) {
+                            handleSessionExpired();
+                            return;
+                        }
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        const packages = await response.json();
+                        await OfflineDB.savePackages(driverId, deliveryId, packages);
+                    } catch (error) {
+                        console.warn('Route packages could not be prepared offline:', deliveryId, error);
+                    }
+                }
+            };
+            const preparation = Promise.all(Array.from({ length: Math.min(3, stops.length) }, worker))
+                .finally(() => routePackagePreparation.delete(key));
+            routePackagePreparation.set(key, preparation);
+            return preparation;
+        }
+
+        // Fetches a route's stops and prepares offline package data before rendering.
         async function loadStops(routeId) {
+            if (!currentDriver) return;
+            const driverId = currentDriver.driver_id;
             const container = document.getElementById('stopsContainer');
             container.innerHTML = '<div class="card"><p>Henter stop...</p></div>';
 
             try {
                 const stops = await fetchJsonWithOfflineCache(
                     `/api/routes/${routeId}/stops`,
-                    () => OfflineDB.getStops(currentDriver.driver_id, routeId),
-                    routeStops => OfflineDB.saveStops(currentDriver.driver_id, routeId, routeStops),
+                    () => OfflineDB.getStops(driverId, routeId),
+                    async routeStops => {
+                        await OfflineDB.saveStops(driverId, routeId, routeStops);
+                        await prepareRouteSignatures(driverId, routeStops);
+                    },
                     'Kunne ikke hente stop'
                 );
                 if (stops === null) return;
+                if (navigator.onLine) await prepareRoutePackages(driverId, routeId, stops);
+                if (String(currentDriver?.driver_id) !== String(driverId)) return;
                 currentStops = stops;
-                container.innerHTML = '';
+                await refreshPendingDeliveryState();
+                renderStopsList();
+            } catch (err) {
+                console.error(err);
+                container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af stop</p></div>`;
+            }
+        }
 
-                if(stops.length === 0) {
+        // Renders server rows with pending local completion and sync markers.
+        function renderStopsList() {
+                const container = document.getElementById('stopsContainer');
+                container.innerHTML = '';
+                if(currentStops.length === 0) {
                     container.innerHTML = '<div class="card"><p>Ingen stop på denne tur.</p></div>';
                     return;
                 }
 
                 // Builds one compact delivery card for each stop returned by the API.
-                stops.forEach(stop => {
+                currentStops.forEach(serverStop => {
+                    const stop = deliveryPresentation(serverStop);
                     const isDelivered = stop.status === 'LEVERET';
                     const deliveryId = stop.delivery_id || stop.id;
                     const postalCode = stop.postal_code || '';
                     const city = stop.city || '';
                     const card = document.createElement('div');
+                    card.dataset.deliveryId = String(deliveryId);
                     card.className = `card stop-compact ${isDelivered ? 'stop-completed' : ''}`;
                     card.innerHTML = `
                         <div class="stop-brand">
                             <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
-                            <span>Stop ${stop.stop_order}</span>
+                            <span>${deliverySyncMarker(stop)} Stop ${stop.stop_order}</span>
                         </div>
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <h3>Ordre #${stop.delivery_id}: ${stop.customer_name}</h3>
@@ -869,23 +1064,20 @@
                         <p class="stop-compact-eta">⏱️ ETA: ${stop.estimated_arrival || '08:00'}</p>
                         ${isDelivered ? `
                             <p style="color: #28a745; font-weight: bold; margin-top: 10px;">✓ Levering gennemført</p>
-                            <button class="btn btn-reset" onclick="markNotDelivered(${deliveryId})">Markér som Ikke Leveret</button>
+                            <button class="btn btn-reset" onclick="showDeliveryDetail(${deliveryId})">Markér som Ikke Leveret</button>
                         ` : `
                             <button class="btn btn-detail" onclick="showDeliveryDetail(${deliveryId})">Levering</button>
                         `}
                     `;
                     container.appendChild(card);
                 });
-            } catch (err) {
-                console.error(err);
-                container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af stop</p></div>`;
-            }
         }
 
 //#region Delivery navigation and rendering
 
         // Opens the delivery detail workflow for one stop.
-        function showDeliveryDetail(deliveryId) {
+        async function showDeliveryDetail(deliveryId) {
+            await refreshPendingDeliveryState();
             const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
             if (!stop) return;
 
@@ -897,11 +1089,13 @@
             document.getElementById('deliverySignatureView').classList.add('hidden');
             document.getElementById('deliveryPackageScanView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.remove('hidden');
-            renderDeliveryDetail(stop);
+            renderDeliveryDetail(deliveryPresentation(stop));
         }
 
         // Returns from the delivery detail workflow to the stop list.
-        function showStopsList() {
+        async function showStopsList() {
+            await refreshPendingDeliveryState();
+            renderStopsList();
             stopPackageCameraScan();
             document.getElementById('deliveryActionsView').classList.add('hidden');
             document.getElementById('deliveryEventView').classList.add('hidden');
@@ -913,7 +1107,8 @@
         }
 
         // Opens the action checklist (scan/begivenhed/billeder/kommentar/underskrift) for one stop.
-        function showDeliveryActions(deliveryId) {
+        async function showDeliveryActions(deliveryId) {
+            await refreshPendingDeliveryState();
             const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
             if (!stop) return;
 
@@ -924,14 +1119,30 @@
             document.getElementById('deliveryPackageScanView').classList.add('hidden');
             document.getElementById('deliveryDetailView').classList.add('hidden');
             document.getElementById('deliveryActionsView').classList.remove('hidden');
-            renderDeliveryActions(stop);
+            renderDeliveryActions(deliveryPresentation(stop));
+        }
+
+        let visibleDeliveryId = null;
+
+        // Updates capture/replay results without changing the driver's current view.
+        function refreshVisibleDelivery() {
+            renderStopsList();
+            const serverStop = currentStops.find(stop => Number(stop.delivery_id || stop.id) === Number(visibleDeliveryId));
+            if (!serverStop) return;
+            const stop = deliveryPresentation(serverStop);
+            if (!document.getElementById('deliveryActionsView').classList.contains('hidden')) {
+                renderDeliveryActions(stop);
+            }
+            if (!document.getElementById('deliveryDetailView').classList.contains('hidden')) {
+                renderDeliveryDetail(stop);
+            }
         }
 
         // Reports whether every package for a stop has been scanned, checking both
         // the in-memory flag and the backend package counts so reloads stay in sync.
         function isBarcodeScanned(stop) {
             const deliveryId = stop.delivery_id || stop.id;
-            return Boolean(scannedDeliveries[deliveryId]) || (
+            return locallyScannedDeliveries.has(String(deliveryId)) || Boolean(scannedDeliveries[deliveryId]) || (
                 Number(stop.package_count || 0) > 0 &&
                 Number(stop.package_count || 0) === Number(stop.package_scanned_count || 0)
             );
@@ -940,6 +1151,7 @@
         // Renders the checklist of delivery actions and the final complete button.
         function renderDeliveryActions(stop) {
             const deliveryId = stop.delivery_id || stop.id;
+            visibleDeliveryId = deliveryId;
             const hasPhoto = Boolean(stop.photo_url);
             const hasScannedBarcode = isBarcodeScanned(stop);
             const hasEvents = Number(stop.event_count || 0) > 0;
@@ -951,7 +1163,7 @@
                 <div class="card">
                     <div class="stop-brand">
                         <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
-                        <span>Stop ${stop.stop_order}</span>
+                        <span>${deliverySyncMarker(stop)} Stop ${stop.stop_order}</span>
                     </div>
                     <h3>Ordre #${deliveryId}: ${stop.customer_name}</h3>
                     <div class="detail-actions">
@@ -973,6 +1185,7 @@
         function renderDeliveryDetail(stop) {
             const isDelivered = stop.status === 'LEVERET';
             const deliveryId = stop.delivery_id || stop.id;
+            visibleDeliveryId = deliveryId;
             const customerPhone = stop.customer_phone || '';
             const postalCode = stop.postal_code || '';
             const city = stop.city || '';
@@ -986,7 +1199,7 @@
                 <div class="card ${isDelivered ? 'stop-completed' : ''}">
                     <div class="stop-brand">
                         <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
-                        <span>Stop ${stop.stop_order}</span>
+                        <span>${deliverySyncMarker(stop)} Stop ${stop.stop_order}</span>
                     </div>
                     <div class="order-heading">Ordrenr: ${deliveryId}</div>
                     <div class="stop-summary-row">
@@ -1419,9 +1632,11 @@
         }
 
         // Opens a canvas where the driver can draw and save a signature.
-        function showDeliverySignature(deliveryId) {
-            const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
-            if (!stop) return;
+        async function showDeliverySignature(deliveryId) {
+            await refreshPendingDeliveryState();
+            const serverStop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+            if (!serverStop) return;
+            const stop = deliveryPresentation(serverStop);
 
             document.getElementById('deliveryActionsView').classList.add('hidden');
             document.getElementById('deliverySignatureView').classList.remove('hidden');
@@ -1430,7 +1645,7 @@
                 <div class="card">
                     <div class="stop-brand">
                         <div><span class="bft-logo">BFT</span><span class="bft-subtitle">TRANSPORT OG LOGISTIK</span></div>
-                        <span>Stop ${stop.stop_order}</span>
+                        <span>${deliverySyncMarker(stop)} Stop ${stop.stop_order}</span>
                     </div>
                     <h3>Underskrift</h3>
                     <p style="margin-top: 6px; color: #07566d;">${stop.customer_name}</p>
@@ -1512,6 +1727,8 @@
 
         // Uploads the drawn signature as a PNG image and returns to the detail view.
         async function saveSignature(deliveryId) {
+            const driverId = currentDriver?.driver_id;
+            if (!driverId) return;
             const canvas = document.getElementById(`signatureCanvas-${deliveryId}`);
             const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 
@@ -1524,8 +1741,7 @@
             if (!navigator.onLine) {
                 try {
                     await enqueueDeliverySignature(blob, deliveryId, idempotencyKey);
-                    alert('Underskriften er gemt offline og venter på synkronisering');
-                    showDeliveryActions(deliveryId);
+                    await showDeliveryActions(deliveryId);
                 } catch (error) {
                     console.error('Offlineunderskrift kunne ikke gemmes:', error);
                     alert('Underskriften kunne ikke gemmes offline');
@@ -1546,8 +1762,7 @@
             } catch (err) {
                 try {
                     await enqueueDeliverySignature(blob, deliveryId, idempotencyKey);
-                    alert('Underskriften er gemt offline og venter på synkronisering');
-                    showDeliveryActions(deliveryId);
+                    await showDeliveryActions(deliveryId);
                 } catch (queueError) {
                     console.error('Offlineunderskrift kunne ikke gemmes:', queueError);
                     alert('Underskriften kunne ikke gemmes offline');
@@ -1571,13 +1786,19 @@
             } catch (error) {
                 try {
                     await enqueueDeliverySignature(blob, deliveryId, idempotencyKey);
-                    alert('Underskriften er gemt offline og venter på synkronisering');
-                    showDeliveryActions(deliveryId);
+                    await showDeliveryActions(deliveryId);
                 } catch (queueError) {
                     console.error('Usikkert signatursvar kunne ikke køes:', queueError);
                     alert('Underskriften kunne ikke gemmes offline');
                 }
                 return;
+            }
+
+            try {
+                await OfflineDB.saveSignatureCache(driverId, deliveryId, blob, `/api/deliveries/${deliveryId}/signature`);
+            } catch (error) {
+                console.warn('Confirmed signature could not be cached:', error);
+                await enqueueDeliverySignature(blob, deliveryId, idempotencyKey);
             }
 
             if (activeRoute) {
@@ -1600,7 +1821,7 @@
         // Persists a photo with the key used by its first server attempt.
         async function enqueueDeliveryPhoto(file, deliveryId, idempotencyKey) {
             if (!currentDriver) throw new Error('Chaufføren er ikke logget ind');
-            return OfflineDB.enqueueAction({
+            const actionId = await OfflineDB.enqueueAction({
                 driverId: currentDriver.driver_id,
                 deliveryId,
                 actionType: 'delivery-photo',
@@ -1611,12 +1832,15 @@
                     routeId: activeRoute ? activeRoute.route_id : null
                 }
             });
+            await refreshPendingDeliveryState();
+            refreshVisibleDelivery();
+            return actionId;
         }
 
         // Persists a canvas signature with the key used by its initial upload.
         async function enqueueDeliverySignature(blob, deliveryId, idempotencyKey) {
             if (!currentDriver) throw new Error('Chaufføren er ikke logget ind');
-            return OfflineDB.enqueueAction({
+            const actionId = await OfflineDB.enqueueAction({
                 driverId: currentDriver.driver_id,
                 deliveryId,
                 actionType: 'delivery-signature',
@@ -1626,6 +1850,9 @@
                     routeId: activeRoute ? activeRoute.route_id : null
                 }
             });
+            await refreshPendingDeliveryState();
+            refreshVisibleDelivery();
+            return actionId;
         }
 
         // Opens the phone dialer when a customer phone number is available.
@@ -1696,16 +1923,30 @@
 
         // Uploads the selected camera image for the delivery currently being completed.
         document.getElementById('camera-input').addEventListener('change', async function(e) {
-            const file = e.target.files[0];
-            if (!file || !currentStopId) return;
+            const selectedFile = e.target.files[0];
+            if (!selectedFile || !currentStopId) return;
             const deliveryId = currentStopId;
             const idempotencyKey = crypto.randomUUID();
+            let file;
+            try {
+                const bytes = await selectedFile.arrayBuffer();
+                if (!bytes.byteLength || bytes.byteLength !== selectedFile.size) {
+                    throw new Error('Kamerabilledet kunne ikke l\u00e6ses fuldt ud');
+                }
+                file = new File([bytes], selectedFile.name || `delivery-${deliveryId}.jpg`, {
+                    type: selectedFile.type,
+                    lastModified: selectedFile.lastModified
+                });
+            } catch (error) {
+                console.error('Kamerabilledet kunne ikke kopieres:', error);
+                alert('Billedet kunne ikke gemmes. Tag billedet igen.');
+                return;
+            }
             e.target.value = '';
 
             if (!navigator.onLine) {
                 try {
                     await enqueueDeliveryPhoto(file, deliveryId, idempotencyKey);
-                    alert('Billedet er gemt offline og venter på synkronisering');
                 } catch (error) {
                     console.error('Offlinefoto kunne ikke gemmes:', error);
                     alert('Billedet kunne ikke gemmes offline');
@@ -1727,7 +1968,6 @@
             } catch (error) {
                 try {
                     await enqueueDeliveryPhoto(file, deliveryId, idempotencyKey);
-                    alert('Billedet er gemt offline og venter på synkronisering');
                 } catch (queueError) {
                     console.error('Offlinefoto kunne ikke gemmes:', queueError);
                     alert('Billedet kunne ikke gemmes offline');
@@ -1737,9 +1977,16 @@
 
             if (response.ok) {
                 await loadStops(activeRoute.route_id);
-                showDeliveryActions(deliveryId);
+                refreshVisibleDelivery();
+            } else if (response.status === 401) {
+                handleSessionExpired();
             } else {
-                alert('Fejl ved upload af billede');
+                try {
+                    await enqueueDeliveryPhoto(file, deliveryId, idempotencyKey);
+                } catch (error) {
+                    console.error('Afvist foto kunne ikke gemmes lokalt:', error);
+                    alert('Billedet kunne ikke gemmes offline');
+                }
             }
         });
 
@@ -1763,7 +2010,7 @@
             const idempotencyKey = crypto.randomUUID();
             const queueStatus = async () => {
                 await enqueueDeliveryStatus(deliveryId, status, idempotencyKey);
-                alert(queuedMessage);
+                await showStopsList();
             };
 
             if (!navigator.onLine) {
@@ -1790,7 +2037,7 @@
                     return;
                 }
                 if (!response.ok) {
-                    alert(status === 'LEVERET' ? 'Fejl ved opdatering' : 'Fejl ved nulstilling af levering');
+                    await queueStatus();
                     return;
                 }
             } catch (error) {

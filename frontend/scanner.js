@@ -33,7 +33,8 @@ async function showPackageScan(deliveryId) {
         renderPackageScan(stop, packages, hasOfflineChecks ? 'Pakke markeret manuelt offline' : '');
     } catch (err) {
         console.error(err);
-        container.innerHTML = `<div class="card"><p style="color:red;">Fejl ved indlæsning af pakker</p><button class="btn btn-back" onclick="showDeliveryActions(${deliveryId})">‹</button></div>`;
+        const message = navigator.onLine ? 'Fejl ved indlæsning af pakker' : 'Pakkelisten er ikke hentet til offlinebrug';
+        container.innerHTML = `<div class="card"><p style="color:red;">${message}</p><button class="btn btn-back" onclick="showDeliveryActions(${deliveryId})">‹</button></div>`;
     }
 }
 
@@ -330,6 +331,11 @@ function closePackageScan(deliveryId) {
 // Loads packages for a delivery.
 async function getPackages(deliveryId) {
     const driverId = currentDriver && currentDriver.driver_id;
+    if (!navigator.onLine && driverId) {
+        const cachedPackages = await OfflineDB.getPackages(driverId, deliveryId);
+        if (cachedPackages !== null) return cachedPackages;
+        throw new Error('Pakkelisten er ikke hentet til offlinebrug');
+    }
     let response;
 
     try {
@@ -407,7 +413,9 @@ async function manualCheckPackage(deliveryId, packageId) {
 
 // Completes a delivery from the detail workflow when required steps are checked.
 async function completeDeliveryFromDetail(deliveryId) {
-    const stop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+    await refreshPendingDeliveryState();
+    const serverStop = currentStops.find(item => Number(item.delivery_id || item.id) === Number(deliveryId));
+    const stop = serverStop ? deliveryPresentation(serverStop) : null;
     if (!stop || !stop.photo_url || !isBarcodeScanned(stop)) {
         alert('Scan stregkode og tilføj billede før levering udføres');
         return;

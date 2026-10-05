@@ -77,8 +77,21 @@ const SyncManager = (() => {
             return 'blocked';
         }
 
+        let uploadBlob;
+        try {
+            const bytes = await spec.blob.arrayBuffer();
+            if (!bytes.byteLength || bytes.byteLength !== spec.blob.size) {
+                throw new Error('Det gemte billede kunne ikke l\u00e6ses fuldt ud');
+            }
+            uploadBlob = new Blob([bytes], { type: spec.blob.type });
+        } catch (error) {
+            await OfflineDB.incrementPendingActionRetry(driverId, action.id, error.message);
+            emit('offline-sync-state', { state: 'failed', retrying: false, actionId: action.id, error: error.message });
+            return 'blocked';
+        }
+
         const formData = new FormData();
-        formData.append(spec.field, spec.blob, spec.blob.name || spec.filename);
+        formData.append(spec.field, uploadBlob, spec.blob.name || spec.filename);
         if (spec.status) formData.append('status', spec.status);
 
         let response;
@@ -100,6 +113,14 @@ const SyncManager = (() => {
         }
 
         if (response.ok) {
+            if (action.actionType === 'delivery-signature') {
+                try {
+                    await OfflineDB.saveSignatureCache(driverId, action.deliveryId, uploadBlob, spec.path);
+                } catch (error) {
+                    await retryAction(driverId, action, error.message || 'Signature cache unavailable');
+                    return 'retry';
+                }
+            }
             await OfflineDB.removePendingAction(driverId, action.id);
             emit('offline-action-synced', {
                 actionType: action.actionType,
@@ -109,14 +130,15 @@ const SyncManager = (() => {
             return 'sent';
         }
 
-        const error = `HTTP ${response.status}`;
+        const result = await response.json().catch(() => null);
+        const error = `HTTP ${response.status}${result?.error ? `: ${result.error}` : ''}`;
         if (response.status === 408 || response.status === 429 || response.status >= 500) {
             await retryAction(driverId, action, error);
             return 'retry';
         }
 
         await OfflineDB.incrementPendingActionRetry(driverId, action.id, error);
-        emit('offline-sync-state', { state: 'failed', retrying: false, actionId: action.id });
+        emit('offline-sync-state', { state: 'failed', retrying: false, actionId: action.id, error });
         return 'blocked';
     }
 
@@ -436,7 +458,7 @@ const SyncManager = (() => {
         let sent = 0;
 
         for (const action of actions) {
-            if (action.retries > MAX_RETRIES) {
+            if (action.retries > MAX_RETRIES && action.actionType !== 'delivery-photo') {
                 emit('offline-sync-state', { state: 'failed', retrying: false, actionId: action.id });
                 return { state: 'blocked', sent };
             }

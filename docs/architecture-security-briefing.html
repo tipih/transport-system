@@ -294,7 +294,7 @@ The app explicitly stores selected read data and pending photo/signature/package
   </tr>
   <tr>
     <td><code>OfflineDB</code> / IndexedDB</td>
-    <td>Database <code>transport-driver-offline</code>, schema version 3. Stores cached
+    <td>Database <code>transport-driver-offline</code>, schema version 4. Stores cached
         driver data and durable pending writes; the migration adds stores without
         deleting older package/check records.</td>
     <td>Browser-profile storage, not encrypted storage or a security boundary.</td>
@@ -316,6 +316,7 @@ The app explicitly stores selected read data and pending photo/signature/package
   <tr><td><code>routeStops</code></td><td>driver ID + route ID</td><td>Last stop list for one driver's route.</td></tr>
   <tr><td><code>packageLists</code></td><td>driver ID + delivery ID</td><td>Last known physical package list.</td></tr>
   <tr><td><code>manualPackageChecks</code></td><td>driver ID + delivery ID</td><td>Package IDs marked manually while pending; they remain non-authoritative until server replay.</td></tr>
+  <tr><td><code>deliverySignatures</code></td><td>driver ID + delivery ID</td><td>Confirmed signature PNG bytes, source URL, ETag, cache ID, and timestamp; retained independently of the pending queue.</td></tr>
   <tr><td><code>pendingActions</code></td><td>random action ID</td><td>Driver/delivery IDs, action type, idempotency key, media Blob or package/event/comment JSON payload, creation time, retry count, and last error. Indexed by driver and creation time.</td></tr>
 </table>
 
@@ -325,20 +326,52 @@ The app explicitly stores selected read data and pending photo/signature/package
   <li><code>readRecord</code> and <code>writeRecord</code> wrap IndexedDB transactions and propagate request/transaction failures.</li>
   <li><code>saveRoutes</code>/<code>getRoutes</code>, <code>saveStops</code>/<code>getStops</code>, and <code>savePackages</code>/<code>getPackages</code> persist per-driver read caches.</li>
   <li><code>saveManualCheck</code>, <code>getManualChecks</code>, <code>clearManualCheck</code>, and <code>clearManualChecks</code> manage local package-check state.</li>
+  <li><code>saveSignatureCache</code>/<code>getSignatureCache</code> preserve confirmed signature bytes after upload/replay and for protected server signatures downloaded online.</li>
   <li><code>enqueueAction</code> validates and persists a Blob-capable pending action with strictly increasing per-driver timestamps in the write transaction; <code>getPendingActions</code> returns insertion order even when actions share a clock millisecond.</li>
   <li><code>removePendingAction</code> checks driver ownership before deleting. <code>incrementPendingActionRetry</code> records retry count and a bounded error description.</li>
 </ul>
 
 <h4>Offline action replay and idempotency</h4>
+<p>Successful signature uploads keep their PNG bytes in a separate cache before
+removing the pending action. <code>prepareRouteSignatures</code> also downloads
+existing protected signatures online, while <code>cacheServerSignature</code>
+shares concurrent requests and uses ETags to avoid redundant rewrites. Offline
+views work with an empty queue because they use cached bytes rather than remote
+URLs. Browser tests verified sync followed by offline reload and preservation of
+old queued records during the additive version-4 upgrade. Confirmed signature
+retention follows browser/device storage policy; the cache is not encrypted.</p>
 <ol>
   <li>The camera and signature-canvas handlers create UUID idempotency keys before their first upload and send them in <code>Idempotency-Key</code>.</li>
-  <li>If the browser is offline or fetch loses its response, the same photo/signature Blob and key are stored in <code>pendingActions</code>; the UI reports that it is waiting and does not claim the upload succeeded.</li>
+  <li>If the browser is offline or fetch loses its response, the same photo/signature Blob and key are stored in <code>pendingActions</code>. Photo capture copies the file bytes before clearing the camera input and media replay builds a fresh Blob. Local photo checks/previews reflect capture, not server confirmation.</li>
   <li>Offline barcode scans are checked against the cached package list before queueing. A manual check carries <code>manually_registered=true</code>; neither local check is authoritative before server confirmation.</li>
   <li>Event/comment text is queued with an idempotency key and no client-supplied author; backend author identity comes from the authenticated session.</li>
   <li>Delivery completion/reset is queued as <code>LEVERET</code>/<code>VENTER</code>; GPS samples retain their original UUID, route, coordinates, accuracy, and capture timestamp.</li>
   <li><code>syncPendingActions</code> submits multipart photo/signature data or JSON barcode/route/manual, event, comment, status, and location data sequentially. A confirmed success response removes that queue item, updates cached package state when applicable, and refreshes delivery views only for delivery actions.</li>
   <li>A 401 preserves the queue and requires login. Network errors, 408, 429, and 5xx preserve it and use exponential backoff, capped at five retries. Other 4xx responses stay queued and stop the current pass.</li>
 </ol>
+<p>
+Driver presentation overlays pending actions on cached/server rows without changing
+those rows. Local photos and signatures use temporary Blob URLs rebuilt from IndexedDB after reload;
+local scan/photo intent permits completion. A small <code>!</code> marks each delivery
+with remaining actions, including partially synchronized deliveries. Sync failures
+do not replace the global header with an error or interrupt delivery navigation.
+Captured photos do not show an offline popup. Rejected photo/status writes remain
+queued; authentication and backend ownership checks are unchanged. Mobile/desktop
+browser regressions verified previews/checkmarks, offline reload, continued delivery
+after failed sync, and marker/Blob-URL cleanup after successful sync. The user also
+confirmed the earlier phone-photo upload fix and image visibility after online reload.
+</p>
+<p>
+<code>prepareRoutePackages</code> prepares the selected route's delivery packages
+while online before rendering stops. It reuses caches with matching package/scan
+counts, shares concurrent passes, and limits reads to three parallel requests.
+Offline scanning reads IndexedDB without trying the network and reports an explicit
+cache-miss message when data was never downloaded. This requires opening the route
+online first; preparing every assigned route after login remains planned.
+Signature checks/previews now include queued PNG data in both the detail and signature
+views. Browser tests verified actual drawn pixels, package access without visiting
+the scanner online, offline reload persistence, and preview-URL cleanup after sync.
+</p>
 <p>
 The backend photo/status, signature, package-scan, event, and comment handlers reserve
 <code>(driver_id, idempotency_key)</code> in <code>delivery_idempotency_keys</code>.

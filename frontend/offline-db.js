@@ -1,12 +1,13 @@
 /* Driver-scoped IndexedDB storage for offline caches and pending writes. */
 const OfflineDB = (() => {
     const DATABASE_NAME = 'transport-driver-offline';
-    const DATABASE_VERSION = 3;
+    const DATABASE_VERSION = 4;
     const PENDING_ACTION_STORE = 'pendingActions';
     const ROUTE_LIST_STORE = 'routeLists';
     const ROUTE_STOPS_STORE = 'routeStops';
     const PACKAGE_LIST_STORE = 'packageLists';
     const MANUAL_CHECK_STORE = 'manualPackageChecks';
+    const SIGNATURE_CACHE_STORE = 'deliverySignatures';
     let databasePromise;
 
     // Opens or upgrades the local database and reuses the active connection.
@@ -33,6 +34,9 @@ const OfflineDB = (() => {
                 }
                 if (!database.objectStoreNames.contains(MANUAL_CHECK_STORE)) {
                     database.createObjectStore(MANUAL_CHECK_STORE, { keyPath: 'deliveryKey' });
+                }
+                if (!database.objectStoreNames.contains(SIGNATURE_CACHE_STORE)) {
+                    database.createObjectStore(SIGNATURE_CACHE_STORE, { keyPath: 'deliveryKey' });
                 }
             };
             request.onsuccess = () => {
@@ -129,6 +133,25 @@ const OfflineDB = (() => {
         async getPackages(driverId, deliveryId) {
             const record = await readRecord(PACKAGE_LIST_STORE, deliveryKey(driverId, deliveryId));
             return record ? record.packages : null;
+        },
+        // Keeps confirmed signature bytes available after their pending upload is removed.
+        async saveSignatureCache(driverId, deliveryId, signature, sourceUrl, etag = null) {
+            if (!(signature instanceof Blob) || !signature.size || !signature.type.startsWith('image/')) {
+                throw new TypeError('Signature cache requires a nonempty image Blob');
+            }
+            const key = deliveryKey(driverId, deliveryId);
+            await writeRecord(SIGNATURE_CACHE_STORE, store => store.put({
+                deliveryKey: key,
+                signature,
+                sourceUrl: String(sourceUrl),
+                etag,
+                cacheId: crypto.randomUUID(),
+                savedAt: Date.now()
+            }));
+        },
+        // Reads only the requesting driver's cached signature for this delivery.
+        async getSignatureCache(driverId, deliveryId) {
+            return readRecord(SIGNATURE_CACHE_STORE, deliveryKey(driverId, deliveryId));
         },
         // Adds one package ID to the driver's local manual-check set.
         async saveManualCheck(driverId, deliveryId, packageId) {
