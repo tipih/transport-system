@@ -1,3 +1,11 @@
+/*
+ * Driver interface localization.
+ *
+ * Provides Danish, Swedish, Polish, and Arabic text for the driver application.
+ * Danish interface strings are translation keys; dictionary values provide the
+ * other three languages. Owns language selection, locale formatting, and RTL
+ * presentation so static markup and dynamically rendered views share one locale.
+ */
 const DRIVER_TRANSLATIONS = {
     'Sprog:': ['Språk:', 'Język:', 'اللغة:'],
     Sprog: ['Språk', 'Język', 'اللغة'],

@@ -4,6 +4,8 @@
  * This file owns package loading, manual barcode validation, offline checks, and
  * camera scanning. It intentionally keeps classic global functions because the
  * rendered controls use inline handlers today.
+ * Reads driver-scoped package caches offline and queues scan/manual intent for
+ * server confirmation. Uses app.js's local presentation for delivery completion.
  */
 
 // Opens the package scan view for one delivery stop.

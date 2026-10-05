@@ -8,12 +8,15 @@
 
         - Driver login is sent to /api/auth/login.
         - Routes and stops are loaded for the logged-in driver.
-        - The selected driver and route are saved in localStorage so the session can
-            be restored after a page refresh.
+        - Non-secret driver display data and the selected route are saved in
+            localStorage; authentication uses the backend's HttpOnly session cookie.
+        - offline-db.js stores read caches, signature images, and pending actions.
+            sync-manager.js replays those actions; service-worker.js caches only
+            the application shell and leaves API requests network-only.
         - The browser Geolocation API sends the driver's position to /api/locations
             when the app starts, when the route changes, and every two minutes.
-        - A delivery can be completed by uploading a camera photo or by sending a
-            status-only update to /api/deliveries/:id/photo.
+        - Photos and signatures are attached to deliveries. Completion and reset
+            use status-only updates to /api/deliveries/:id/photo.
 
                 Endpoints currently used by this page:
 
@@ -21,8 +24,8 @@
                     Authenticates a driver. Sends JSON with driver_id and pin, and receives
                     the authenticated driver's ID and name.
                 - POST /api/locations
-                    Saves the driver's current position. Sends JSON with driver_id, route_id,
-                    latitude, longitude, and accuracy_m.
+                    Saves the session driver's position. Sends route_id, latitude,
+                    longitude, accuracy_m, recorded_at, and an Idempotency-Key header.
                 - GET /api/routes/:driverId
                     Gets all routes assigned to the logged-in driver. The response contains
                     route IDs, dates, assigned driver IDs, and route statuses.
@@ -30,9 +33,8 @@
                     Gets all delivery stops for the selected route, including customer,
                     address, package, ETA, status, and optional photo information.
                 - POST /api/deliveries/:deliveryId/photo
-                    Completes a delivery with a photo. Sends multipart form data containing
-                    the image in the photo field; the backend stores the image and sets the
-                    delivery status to LEVERET.
+                    Stores the image in multipart photo with status: FOTO. Capturing
+                    a photo does not itself mark the delivery as completed.
                 - POST /api/deliveries/:deliveryId/photo
                     Completes a delivery without a photo. Sends JSON with status: LEVERET;
                     the backend updates only the delivery status.

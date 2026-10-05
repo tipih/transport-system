@@ -1,6 +1,11 @@
     /*
      * Frontend application coordinator.
      *
+    * Owns driver navigation, authenticated workflows, and delivery presentation.
+    * Projects pending actions and cached signatures into local views without
+    * changing server snapshots. Prepares selected-route data for offline use;
+    * offline-db.js stores it and sync-manager.js owns queued API replay.
+    *
      * Sections in this file:
      * 1. Bootstrap and clock
      * 2. Driver session and authentication

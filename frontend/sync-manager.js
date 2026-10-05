@@ -1,4 +1,13 @@
-/* Sequentially replays supported offline actions for an authenticated driver. */
+/*
+ * Offline action synchronization.
+ *
+ * Replays a driver's queued photos, signatures, package scans, events, comments,
+ * delivery statuses, and locations through the authenticated API. Preserves the
+ * original idempotency keys, retains failed actions, and bounds automatic retries.
+ * Confirmed signature bytes are cached before their queue entries are removed.
+ * Exposes window.SyncManager and publishes progress/auth/completion events;
+ * app.js triggers synchronization and decides how those events affect the UI.
+ */
 const SyncManager = (() => {
     const MAX_RETRIES = 5;
     const BASE_RETRY_DELAY_MS = 1000;

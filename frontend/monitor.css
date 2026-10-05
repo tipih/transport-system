@@ -1,4 +1,8 @@
-/* Internal operations monitor styles. */
+/*
+ * Internal operations monitor presentation.
+ * Styles the connection controls, health states, and metrics dashboard in
+ * monitor.html. Authentication, polling, and metric updates belong to monitor.js.
+ */
 
 :root {
     --monitor-background: #eef3f5;

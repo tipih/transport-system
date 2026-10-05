@@ -1,4 +1,12 @@
-/* Driver-scoped IndexedDB storage for offline caches and pending writes. */
+/*
+ * Offline driver data storage.
+ *
+ * Owns the versioned IndexedDB database for cached routes, stops, packages,
+ * manual package checks, confirmed signature images, and pending action payloads.
+ * Records are scoped to a driver; media payloads are stored as Blobs. Schema
+ * upgrades preserve existing data. Exposes window.OfflineDB to the classic scripts.
+ * This module stores data; sync-manager.js owns network replay and app.js owns UI.
+ */
 const OfflineDB = (() => {
     const DATABASE_NAME = 'transport-driver-offline';
     const DATABASE_VERSION = 4;

@@ -4,12 +4,14 @@
  * The application currently uses classic scripts and inline HTML handlers. Keeping
  * this state in one early-loaded file lets the feature files share it without
  * introducing a bundler or changing the existing browser entry point.
+ * Holds non-secret driver/route display state and transient scanner/view state.
+ * The saved driver object is not authentication; the backend session cookie is.
  */
 
-// Restores the logged-in driver from the browser session.
+// Restores the driver's display data from localStorage, not a session credential.
 let currentDriver = JSON.parse(localStorage.getItem('currentDriver')) || null;
 
-// Restores the selected route from the browser session.
+// Restores the selected route from localStorage.
 let activeRoute = JSON.parse(localStorage.getItem('activeRoute')) || null;
 
 // Stores the stop currently associated with the camera upload control.

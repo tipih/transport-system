@@ -1,3 +1,13 @@
+/*
+ * Driver application shell cache.
+ *
+ * Precaches the versioned HTML, styles, and scripts so the driver interface can
+ * open again without a network connection. Serves same-origin GET assets from
+ * cache first and removes older shell caches when a new version becomes active.
+ * API requests, non-GET requests, and cross-origin traffic remain network-only.
+ * Business data and queued writes belong to offline-db.js and sync-manager.js;
+ * this worker never invents successful API responses or replays delivery actions.
+ */
 const CACHE_NAME = 'transport-driver-shell-v21';
 const APP_SHELL_URLS = [
     '/',

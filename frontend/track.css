@@ -1,4 +1,8 @@
-/* Customer tracking page styles. */
+/*
+ * Customer delivery tracking presentation.
+ * Styles the public status panel, map layout, and responsive states in track.html.
+ * Token handling, position requests, and Leaflet map updates belong to track.js.
+ */
 
 :root {
     --tracking-ink: #0f172a;

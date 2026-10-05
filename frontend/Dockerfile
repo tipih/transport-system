@@ -1,3 +1,6 @@
+# Static frontend image for the driver app, customer tracking, and operations monitor.
+# Copies browser assets and the Nginx proxy configuration; no bundler or backend runs here.
+# Docker Compose supplies the TLS certificate mounts and backend connectivity.
 FROM nginx:alpine
 
 COPY index.html /usr/share/nginx/html/index.html

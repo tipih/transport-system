@@ -3,6 +3,9 @@
  *
  * This module owns browser geolocation, periodic reporting, and the refresh that
  * runs when the transport page becomes visible again after external navigation.
+ * Sends session-authenticated samples online or queues the original coordinates,
+ * capture timestamp, and idempotency key through OfflineDB for later replay.
+ * Browser polling and wake locks do not provide native background GPS tracking.
  */
 
 // Sends location updates approximately every two minutes.
