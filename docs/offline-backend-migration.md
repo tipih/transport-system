@@ -391,6 +391,39 @@ ikke oprettet som del af dokumentationsarbejdet.
 - Hvor skal GPS-punkter afleveres, og hvilke tids-/retentionsregler gælder?
 - Hvor længe må en handling være offline, og hvem ejer reconciliation ved conflicts?
 
+### Native idempotency og et unikt eksternt action ID
+
+Spørgsmålet betyder: **Kan den eksisterende backend genkende, at den samme
+handling bliver sendt igen, og undgå at udføre den to gange?**
+
+- **Native idempotency:** API'et har allerede indbygget understøttelse for retries
+  med samme idempotency key. Det kan returnere det oprindelige resultat uden at
+  gentage den udførte handling.
+- **Unikt eksternt action ID:** Appen opretter et ID, eksempelvis en UUID, før første
+  request og sender det sammen med handlingen. Backend gemmer og kontrollerer
+  dette ID, så næste request med samme ID kan genkendes som et retry.
+
+**Eksempel med en kommentar:**
+
+1. Telefonen sender en kommentar med et action ID.
+2. Serveren gemmer kommentaren, men forbindelsen ryger, før telefonen modtager svaret.
+3. Telefonen kommer online igen og sender samme kommentar med **samme action ID**.
+4. Backend genkender den allerede udførte handling og returnerer bekræftelsen,
+   uden at oprette kommentaren igen.
+
+**Et action ID alene er ikke nok.** Backend skal håndhæve uniqueness og sikre,
+at registreringen af ID'et og selve handlingen sker atomisk, typisk i samme
+database transaction. Ellers kan samtidige requests eller et crash stadig skabe
+duplicates. Samme ID med en ændret payload skal også afvises.
+
+Et ID, der kun registreres i API adapterens operation log, giver ikke automatisk
+denne garanti for en write på legacy-serveren. Ved et tabt upstream-resultat kan
+der stadig være behov for reconciliation.
+
+Afklaringen er derfor, om denne beskyttelse allerede findes i den eksisterende
+backend, eller om vi skal tilføje den som en backend extension eller designe en
+sikker proces til håndtering af unknown results.
+
 ## Konklusion
 
 De mest sandsynlige nødvendige layers er API adapter, session/authorization, stabile
